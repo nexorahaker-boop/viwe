@@ -2671,6 +2671,82 @@ async def cb_status(cb: types.CallbackQuery):
 # ─────────────────────────────────────────────────────────
 # Callback: مدیریت اکانت
 # ─────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────
+# بکاپ‌گیری سشن‌ها — هر ادمین فقط سشن اکانت‌های خودش رو می‌گیره
+# ─────────────────────────────────────────────────────────
+async def _send_session_backup(cb: types.CallbackQuery):
+    """
+    فایل JSON شامل {phone, session} برای اکانت‌هایی می‌سازه که همین ادمین
+    (cb.from_user.id) اضافه کرده، و برای خودش می‌فرسته.
+    هم‌زمان خلاصه‌ی سهم هر ادمین رو نشون می‌ده (بدون افشای سشن بقیه).
+    """
+    import json, tempfile, os
+    from datetime import datetime
+
+    admin_id = cb.from_user.id
+    my_accounts = db.get_accounts_by_admin(admin_id)
+    counts = db.get_admin_account_counts()
+
+    # ── خلاصه سهم هر ادمین (فقط تعداد، نه سشن) ──
+    lines = []
+    for aid in Config.ADMIN_IDS:
+        n = counts.get(aid, 0)
+        tag = " (خودت)" if aid == admin_id else ""
+        lines.append(f"  👤 <code>{aid}</code>{tag}: <b>{n}</b> اکانت")
+    unassigned = counts.get("unassigned", 0)
+    if unassigned:
+        lines.append(f"  ⚠️ بدون صاحب مشخص (قدیمی): <b>{unassigned}</b>")
+    summary = "\n".join(lines)
+
+    if not my_accounts:
+        await cb.message.answer(
+            f"📥 <b>بکاپ سشن‌ها</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"❌ هیچ اکانتی به اسم تو ثبت نشده.\n\n"
+            f"📊 <b>سهم ادمین‌ها:</b>\n{summary}",
+            parse_mode="HTML",
+        )
+        return
+
+    # ── ساخت فایل JSON (phone + session خام، فقط اکانت‌های خودش) ──
+    export = []
+    for acc in my_accounts:
+        try:
+            session_str = db.decrypt(acc["session_encrypted"])
+        except Exception:
+            continue
+        export.append({
+            "phone":   acc["phone"],
+            "session": session_str,
+            "shift":   acc.get("shift"),
+        })
+
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    fname = f"sessions_backup_{admin_id}_{ts}.json"
+    tmp_path = os.path.join(tempfile.gettempdir(), fname)
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(export, f, ensure_ascii=False, indent=2)
+
+    try:
+        doc = types.FSInputFile(tmp_path, filename=fname)
+        await cb.message.answer_document(
+            doc,
+            caption=(
+                f"📥 <b>بکاپ سشن‌های تو</b>\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                f"✅ تعداد: <b>{len(export)}</b> اکانت\n\n"
+                f"📊 <b>سهم ادمین‌ها:</b>\n{summary}\n\n"
+                f"⚠️ این فایل خام و بدون رمزه — جایی که امن نیست نفرستش."
+            ),
+            parse_mode="HTML",
+        )
+    finally:
+        try:
+            os.remove(tmp_path)
+        except Exception:
+            pass
+
+
 @router.callback_query(F.data.startswith("acc:"))
 async def cb_accounts(cb: types.CallbackQuery, state: FSMContext):
     if not await guard_cb(cb): return
@@ -2715,12 +2791,8 @@ async def cb_accounts(cb: types.CallbackQuery, state: FSMContext):
         await cb.answer(f"✅ {n} اکانت آزاد شد", show_alert=True)
 
     elif action == "backup":
-        try:
-            from core.backup import create_backup
-            f = create_backup()
-            await cb.answer(f"✅ بکاپ ساخته شد ({f.stat().st_size//1024}KB)", show_alert=True)
-        except Exception as e:
-            await cb.answer(f"❌ خطا: {e}", show_alert=True)
+        await cb.answer()
+        await _send_session_backup(cb)
 
     elif action == "info":
         acc_id = int(d[2])
@@ -2963,7 +3035,7 @@ async def add_session(msg: types.Message, state: FSMContext):
         ss = c.session.save()
         await c.disconnect()
 
-        acc_id = db.add_account(phone_key, ss)
+        acc_id = db.add_account(phone_key, ss, added_by=msg.from_user.id)
 
         pool_ok = False
         try:
@@ -3094,7 +3166,7 @@ async def add_session_file(msg: types.Message, state: FSMContext, bot: Bot):
         ss = c.session.save()
         await c.disconnect()
 
-        acc_id = db.add_account(phone_key, ss)
+        acc_id = db.add_account(phone_key, ss, added_by=msg.from_user.id)
 
         pool_ok = False
         try:
@@ -3468,7 +3540,7 @@ async def add_code(msg: types.Message, state: FSMContext):
         await _join_group(c)
         await c.disconnect()
         _pending.pop(msg.from_user.id, None)
-        acc_id = db.add_account(phone, ss)
+        acc_id = db.add_account(phone, ss, added_by=msg.from_user.id)
 
         pool_ok = False
         try:
@@ -3566,7 +3638,7 @@ async def add_password(msg: types.Message, state: FSMContext):
         await _join_group(c)
         await c.disconnect()
         _pending.pop(msg.from_user.id, None)
-        acc_id = db.add_account(phone, ss)
+        acc_id = db.add_account(phone, ss, added_by=msg.from_user.id)
 
         pool_ok = False
         try:

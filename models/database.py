@@ -231,7 +231,8 @@ def _fetch_all(table: str, columns: str = "*", order: str | None = None, page: i
 
 
 # ── Account helpers ───────────────────────────────────────────
-def add_account(phone: str, ss: str, pp: int | None = None) -> int:
+def add_account(phone: str, ss: str, pp: int | None = None, added_by: int | None = None) -> int:
+    """added_by: آیدی عددی ادمینی که این اکانت رو اضافه کرده — برای بکاپ‌گیری تفکیکی."""
     sb = _get_client()
     try:
         _ns = int(get_setting("num_shifts", 4) or 4)
@@ -247,16 +248,45 @@ def add_account(phone: str, ss: str, pp: int | None = None) -> int:
         if k in loads:
             loads[k] += 1
     shift = min(loads, key=lambda k: (loads[k], int(k)))
-    res = sb.table("accounts").insert({
+    payload = {
         "phone":             phone,
         "session_encrypted": encrypt(ss),
         "proxy_port":        pp,
         "shift":             shift,
         "status":            "idle",
-    }).execute()
+        "added_by":          added_by,
+    }
+    try:
+        res = sb.table("accounts").insert(payload).execute()
+    except Exception as e:
+        # اگه ستون added_by هنوز توی جدول ساخته نشده باشه (مایگریشن نخورده)
+        if "added_by" in str(e):
+            payload.pop("added_by", None)
+            res = sb.table("accounts").insert(payload).execute()
+        else:
+            raise
     new_id = res.data[0]["id"]
     print(f"✅ اکانت {phone} اضافه شد → شیفت {shift} ({loads})", flush=True)
     return new_id
+
+
+def get_accounts_by_admin(admin_id: int) -> list[dict]:
+    """اکانت‌هایی که این ادمین اضافه کرده (فقط اونایی که session دارن)."""
+    return [
+        r for r in _fetch_all("accounts", "*", order="id")
+        if r.get("session_encrypted") and r.get("added_by") == admin_id
+    ]
+
+
+def get_admin_account_counts() -> dict:
+    """تعداد اکانت هر ادمین + تعداد اکانت‌های بدون صاحب مشخص (قدیمی/مایگریت‌نشده).
+    خروجی: {admin_id: count, ...}  و کلید "unassigned" برای بی‌صاحب‌ها."""
+    counts: dict = {}
+    for r in _fetch_all("accounts", "added_by"):
+        owner = r.get("added_by")
+        key = owner if owner is not None else "unassigned"
+        counts[key] = counts.get(key, 0) + 1
+    return counts
 
 
 def get_account(phone: str) -> dict | None:

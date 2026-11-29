@@ -310,7 +310,7 @@ def accounts_menu() -> InlineKeyboardMarkup:
     b.button(text="➕ افزودن جدید",        callback_data="acc:add")
     b.button(text="🔄 چرخش فوری",          callback_data="acc:rotate")
     b.button(text="🧹 حذف flood‌ها",       callback_data="acc:cleanup")
-    b.button(text="📥 بکاپ الان",          callback_data="acc:backup")
+    b.button(text="📥 بکاپ‌گیری سشن‌ها",   callback_data="acc:backup")
     b.button(text="✏️ تغییر مشخصات اکانت‌ها", callback_data="ep:menu")
     b.button(text="🔙 برگشت",             callback_data="menu:main")
     b.adjust(2)
