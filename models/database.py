@@ -123,20 +123,36 @@ def normalize_group_id(n: int) -> int:
     return n
 
 
+_INVITE_HASH_RE = _re.compile(r"^[A-Za-z0-9_\-]{4,64}$")
+
+
 def parse_group_ref(raw):
-    """ورودی کاربر رو به یوزرنیم (str) یا آیدی عددی (int) تبدیل می‌کنه. نامعتبر => None.
-    قبول می‌کنه: @name | name | t.me/name | https://t.me/name | t.me/c/123/45 | -100123... | 100123..."""
+    """ورودی کاربر رو به یوزرنیم (str)، آیدی عددی (int) یا لینک دعوت خصوصی (str با پیشوند invite:) تبدیل می‌کنه.
+    نامعتبر => None.
+    قبول می‌کنه: @name | name | t.me/name | https://t.me/name | t.me/c/123/45 |
+                 -100123... | 100123... | t.me/+HASH | t.me/joinchat/HASH | HASH خام لینک دعوت"""
     s = str(raw or "").strip().translate(_FA_DIGITS).strip("/ ")
     if not s:
         return None
+
     m = _re.match(r"^(?:https?://)?(?:www\.)?(?:t|telegram)\.me/c/(\d+)(?:/\d+)*/?$", s, _re.I)
     if m:
         return int(f"-100{m.group(1)}")
+
+    # لینک دعوت خصوصی: t.me/+HASH یا t.me/joinchat/HASH
+    m = _re.match(r"^(?:https?://)?(?:www\.)?(?:t|telegram)\.me/\+([A-Za-z0-9_\-]+)/?$", s, _re.I)
+    if m:
+        return f"invite:{m.group(1)}"
+    m = _re.match(r"^(?:https?://)?(?:www\.)?(?:t|telegram)\.me/joinchat/([A-Za-z0-9_\-]+)/?$", s, _re.I)
+    if m:
+        return f"invite:{m.group(1)}"
+    # خود هش خام هم قبول (مثلاً از پیام فوروارد یا کپی‌شده)، ولی فقط وقتی یوزرنیم معتبر نیست
+    if s.startswith("+") and _INVITE_HASH_RE.match(s[1:]):
+        return f"invite:{s[1:]}"
+
     m = _re.match(r"^(?:https?://)?(?:www\.)?(?:t|telegram)\.me/(.+)$", s, _re.I)
     if m:
         part = m.group(1).split("?")[0].split("/")[0]
-        if part.startswith("+") or part.lower() == "joinchat":
-            return None                      # لینک دعوت خصوصی
         s = part
     s = s.lstrip("@")
     if _re.fullmatch(r"-?\d+", s):
@@ -148,6 +164,10 @@ def parse_group_ref(raw):
 def fmt_group(ref) -> str:
     if not ref:
         return "تنظیم نشده"
+    if isinstance(ref, str) and ref.startswith("invite:"):
+        h = ref.split(":", 1)[1]
+        tail = h[-6:] if len(h) > 6 else h
+        return f"لینک دعوت (…{tail})"
     return f"@{ref}" if isinstance(ref, str) else str(ref)
 
 

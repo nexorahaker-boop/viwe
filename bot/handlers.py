@@ -69,6 +69,25 @@ async def guard_cb(cb: types.CallbackQuery) -> bool:
     return True
 
 
+def _extract_group_ref_from_msg(msg: types.Message):
+    """رفرنس گروه رو از پیام استخراج می‌کنه: اول فوروارد، بعد متن (یوزرنیم/لینک عمومی/لینک خصوصی/آیدی عددی)."""
+    # ── پیام فوروارد شده از گروه/کانال (aiogram 3 / Bot API 7+) ──
+    origin = getattr(msg, "forward_origin", None)
+    if origin is not None:
+        chat = getattr(origin, "chat", None) or getattr(origin, "sender_chat", None)
+        cid = getattr(chat, "id", None) if chat is not None else None
+        if cid:
+            return db.normalize_group_id(int(cid))
+
+    # ── سازگاری با فیلدهای قدیمی‌تر فوروارد ──
+    fwd_chat = getattr(msg, "forward_from_chat", None)
+    if fwd_chat is not None and getattr(fwd_chat, "id", None):
+        return db.normalize_group_id(int(fwd_chat.id))
+
+    raw = (msg.text or msg.caption or "").strip()
+    return db.parse_group_ref(raw)
+
+
 guard_admin = guard
 
 
@@ -311,12 +330,15 @@ async def cb_group_set(cb: types.CallbackQuery, state: FSMContext):
     if not await guard_cb(cb): return
     await cb.message.edit_text(
         "🎯 <b>تنظیم گروه هدف</b>\n\n"
-        "یوزرنیم یا لینک گروه رو بفرست (پیشنهادی):\n"
+        "یکی از روش‌های زیر رو بفرست:\n\n"
+        "🔹 یوزرنیم/لینک عمومی:\n"
         "<code>@mygroup</code>\n"
         "<code>https://t.me/mygroup</code>\n\n"
-        "یا آیدی عددی:\n"
+        "🔹 آیدی عددی:\n"
         "<code>-1001234567890</code>\n\n"
-        "💡 فقط گروه/کانال <b>عمومی</b> یوزرنیم داره. لینک دعوت خصوصی (t.me/+...) پشتیبانی نمیشه.",
+        "🔹 لینک دعوت خصوصی:\n"
+        "<code>https://t.me/+AbCdEfG</code>\n\n"
+        "🔹 یا یک پیام از گروه رو فوروارد کن",
         reply_markup=cancel_menu(),
         parse_mode="HTML",
     )
@@ -327,21 +349,24 @@ async def cb_group_set(cb: types.CallbackQuery, state: FSMContext):
 @router.message(StateFilter(SetGroup.waiting_id))
 async def set_group_id(msg: types.Message, state: FSMContext):
     if not await guard(msg): return
-    raw = (msg.text or "").strip()
-    ref = db.parse_group_ref(raw)
+    raw = (msg.text or msg.caption or "").strip()
+    ref = _extract_group_ref_from_msg(msg)
     if not ref:
-        if "joinchat" in raw or "t.me/+" in raw:
-            await msg.answer("❌ لینک دعوت خصوصی پشتیبانی نمیشه. یوزرنیم عمومی (<code>@mygroup</code>) یا آیدی عددی بفرست.",
-                             parse_mode="HTML")
-        else:
-            await msg.answer("❌ فرمت اشتباه. مثال: <code>@mygroup</code> یا <code>https://t.me/mygroup</code> یا <code>-1001234567890</code>",
-                             parse_mode="HTML")
+        await msg.answer(
+            "❌ فرمت اشتباه. یکی از این‌ها رو بفرست:\n"
+            "• یوزرنیم/لینک عمومی: <code>@mygroup</code> یا <code>https://t.me/mygroup</code>\n"
+            "• آیدی عددی: <code>-1001234567890</code>\n"
+            "• لینک دعوت خصوصی: <code>https://t.me/+AbCdEfG</code>\n"
+            "• یا یک پیام از گروه رو فوروارد کن",
+            parse_mode="HTML")
         return
 
     db.set_setting("target_group_id", ref)
     text = (f"✅ گروه هدف تنظیم شد!\n🆔 <code>{db.fmt_group(ref)}</code>\n")
     if isinstance(ref, int) and raw.lstrip("-").isdigit() and int(raw) != ref:
         text += f"🔧 منفی/پیشوند اصلاح شد: <code>{raw}</code> ← <code>{ref}</code>\n"
+    if isinstance(ref, str) and ref.startswith("invite:"):
+        text += "💡 این لینک دعوت خصوصیه — موقع «عضویت همه اکانت‌ها» اکانت‌ها از همین لینک عضو می‌شن.\n"
 
     # اعتبارسنجی فوری با یکی از اکانت‌های وصل
     try:
@@ -382,9 +407,15 @@ async def cb_group_set2(cb: types.CallbackQuery, state: FSMContext):
     cur_line = f"\n🆔 گروه دوم فعلی: <code>{db.fmt_group(cur)}</code>" if cur else ""
     await cb.message.edit_text(
         f"🎯 <b>تنظیم گروه دوم</b>{cur_line}\n\n"
-        "یوزرنیم یا لینک گروه دوم رو بفرست:\n"
+        "یکی از روش‌های زیر رو بفرست:\n\n"
+        "🔹 یوزرنیم/لینک عمومی:\n"
         "<code>@mygroup2</code>\n"
         "<code>https://t.me/mygroup2</code>\n\n"
+        "🔹 آیدی عددی:\n"
+        "<code>-1001234567890</code>\n\n"
+        "🔹 لینک دعوت خصوصی:\n"
+        "<code>https://t.me/+AbCdEfG</code>\n\n"
+        "🔹 یا یک پیام از گروه رو فوروارد کن\n\n"
         "⚠️ اکانت‌ها باید عضو این گروه هم باشن.",
         parse_mode="HTML",
     )
@@ -395,11 +426,15 @@ async def cb_group_set2(cb: types.CallbackQuery, state: FSMContext):
 @router.message(StateFilter(SetGroup2.waiting_id))
 async def set_group2_id(msg: types.Message, state: FSMContext):
     if not await guard(msg): return
-    raw = (msg.text or "").strip()
-    ref = db.parse_group_ref(raw)
+    raw = (msg.text or msg.caption or "").strip()
+    ref = _extract_group_ref_from_msg(msg)
     if not ref:
         await msg.answer(
-            "❌ فرمت اشتباه. مثال: <code>@mygroup</code> یا <code>-1001234567890</code>",
+            "❌ فرمت اشتباه. یکی از این‌ها رو بفرست:\n"
+            "• یوزرنیم/لینک عمومی: <code>@mygroup2</code> یا <code>https://t.me/mygroup2</code>\n"
+            "• آیدی عددی: <code>-1001234567890</code>\n"
+            "• لینک دعوت خصوصی: <code>https://t.me/+AbCdEfG</code>\n"
+            "• یا یک پیام از گروه رو فوروارد کن",
             parse_mode="HTML")
         return
 
@@ -410,6 +445,8 @@ async def set_group2_id(msg: types.Message, state: FSMContext):
 
     db.set_target_group2(ref)
     text = f"✅ گروه دوم تنظیم شد!\n🆔 <code>{db.fmt_group(ref)}</code>\n"
+    if isinstance(ref, str) and ref.startswith("invite:"):
+        text += "💡 این لینک دعوت خصوصیه — موقع عضویت، اکانت‌ها از همین لینک عضو می‌شن.\n"
 
     try:
         from core.pool import POOL
@@ -522,6 +559,7 @@ async def _group_members_task(cb: types.CallbackQuery, group_id, mode: str):
     from core.engine import make_client
     from core.entity import resolve_group_entity
     from telethon.tl.functions.channels import JoinChannelRequest, GetParticipantRequest
+    is_invite = isinstance(group_id, str) and group_id.startswith("invite:")
     try:
         accounts = db.get_all_accounts()
         ok, reasons = 0, Counter()
@@ -531,7 +569,10 @@ async def _group_members_task(cb: types.CallbackQuery, group_id, mode: str):
                 c = make_client(db.get_session(a["phone"]), phone=a["phone"])
                 await asyncio.wait_for(c.connect(), timeout=15)
                 entity = await resolve_group_entity(c, group_id, timeout=15)
-                if mode == "join":
+                if is_invite:
+                    # resolve_group_entity برای لینک دعوت خودش عضویت رو انجام داده
+                    pass
+                elif mode == "join":
                     await c(JoinChannelRequest(entity))
                 else:
                     await c(GetParticipantRequest(channel=entity, participant="me"))
@@ -4030,7 +4071,7 @@ async def cb_fwd_back_menu(cb: types.CallbackQuery):
 
 
 def _fwd_status_text(g1, g2) -> str:
-    delay = int(db.get_setting("fwd_delay_sec", "5"))
+    delay = int(db.get_setting("fwd_delay_sec", "1"))
     status = "🟢 روشن" if _fwd_running() else "🔴 خاموش"
     g1_txt = str(g1) if g1 else "❌ تنظیم نشده"
     g2_txt = str(g2) if g2 else "❌ تنظیم نشده"
@@ -4137,7 +4178,7 @@ async def cb_fwd_stop(cb: types.CallbackQuery):
 @router.callback_query(F.data == "fwd:settings")
 async def cb_fwd_settings(cb: types.CallbackQuery):
     if not await guard_cb(cb): return
-    delay = int(db.get_setting("fwd_delay_sec", "5"))
+    delay = int(db.get_setting("fwd_delay_sec", "1"))
     try:
         await cb.message.edit_text(
             "⚙️ <b>تنظیمات فالیت</b>\n"
@@ -4155,7 +4196,7 @@ async def cb_fwd_settings(cb: types.CallbackQuery):
 @router.callback_query(F.data == "fwd:set_delay")
 async def cb_fwd_set_delay(cb: types.CallbackQuery, state: FSMContext):
     if not await guard_cb(cb): return
-    cur = int(db.get_setting("fwd_delay_sec", "5"))
+    cur = int(db.get_setting("fwd_delay_sec", "1"))
     await cb.message.answer(
         f"⏱ <b>تاخیر بین هر فوروارد (ثانیه)</b>\n\n"
         f"مقدار فعلی: <b>{cur} ثانیه</b>\n\n"
@@ -4232,7 +4273,7 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
             # چک: آیا task کنسل شده؟
             await _asyncio.sleep(0)
 
-            delay = int(db.get_setting("fwd_delay_sec", "5"))
+            delay = int(db.get_setting("fwd_delay_sec", "1"))
             phone = acc["phone"]
             client = None
 
@@ -4266,8 +4307,8 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
                     except Exception:
                         pass
 
-            # تاخیر بین هر اکانت
-            await _asyncio.sleep(delay)
+            # تاخیر بین هر اکانت (حداقل ۱ ثانیه)
+            await _asyncio.sleep(max(1, delay))
 
         # پایان دور
         try:
@@ -4281,8 +4322,8 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
         except Exception:
             pass
 
-        # کمی صبر بین دورها
-        await _asyncio.sleep(2)
+        # صبر کوتاه بین دورها
+        await _asyncio.sleep(0.5)
 
 
 async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id: int) -> bool:
@@ -4304,12 +4345,23 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
             src_entity = await resolve_group_entity(client, src_group, timeout=15)
             dst_entity = await resolve_group_entity(client, dst_group, timeout=15)
 
-            # آخرین پیام معمولی (نه سیستمی) از مبدأ
+            # آخرین پیام معمولی (نه سیستمی، نه ربات) از مبدأ
             src_msg = None
-            async for m in client.iter_messages(src_entity, limit=20):
-                if m.text or m.media:
-                    src_msg = m
-                    break
+            async for m in client.iter_messages(src_entity, limit=50):
+                if not (m.text or m.media):
+                    continue
+                # پیام‌های ربات رو رد کن
+                sender = getattr(m, "sender", None)
+                if sender is None:
+                    # اگه sender نداشت، از via_bot_id چک کن
+                    if getattr(m, "via_bot_id", None):
+                        continue
+                else:
+                    # اگه فرستنده ربات بود رد کن
+                    if getattr(sender, "bot", False):
+                        continue
+                src_msg = m
+                break
 
             if src_msg is None:
                 log.warning(f"[fwd] {phone}: no message in source group")
