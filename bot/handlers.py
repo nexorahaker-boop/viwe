@@ -2169,8 +2169,142 @@ async def cb_settings(cb: types.CallbackQuery, state: FSMContext):
             parse_mode="HTML",
         )
 
+    elif data == "health_check":
+        accounts = db.get_all_accounts()
+        total = len(accounts)
+        if total == 0:
+            await cb.answer("❌ هیچ اکانتی در دیتابیس نیست", show_alert=True)
+            return
+        await cb.answer()
+        await cb.message.edit_text(
+            f"🩺 <b>بررسی سالم بودن اکانت‌ها</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"⏳ در حال بررسی <b>{total}</b> اکانت...\n"
+            f"این عملیات ممکنه چند دقیقه طول بکشه.",
+            parse_mode="HTML",
+        )
+        asyncio.create_task(_run_account_health_check(cb.message, accounts))
+        return
+
     try:
         await cb.answer()
+    except Exception:
+        pass
+
+
+# ─────────────────────────────────────────────────────────
+# Health Check: تست تک‌به‌تک اکانت‌ها و حذف خراب‌ها
+# ─────────────────────────────────────────────────────────
+async def _run_account_health_check(msg: types.Message, accounts: list):
+    """
+    هر اکانت رو تست می‌کنه:
+      - connect + get_me → اگه موفق شد → سالم
+      - AuthKeyError / SessionRevokedError / UserDeactivatedBanError → مرده → purge کامل
+      - بقیه خطاها (Timeout, FloodWait, ...) → skip، دست نمیزنه
+
+    پیام رو هر ۵ اکانت آپدیت می‌کنه تا کاربر وضعیت رو ببینه.
+    """
+    from core.engine import make_client
+    from telethon.errors import (
+        AuthKeyError, SessionRevokedError,
+        UserDeactivatedBanError, AuthKeyUnregisteredError,
+        AuthKeyDuplicatedError,
+    )
+
+    DEAD_ERRORS = (
+        AuthKeyError,
+        SessionRevokedError,
+        UserDeactivatedBanError,
+        AuthKeyUnregisteredError,
+        AuthKeyDuplicatedError,
+    )
+
+    total      = len(accounts)
+    healthy    = 0
+    dead       = []
+    skipped    = 0
+    UPDATE_EVERY = 5
+
+    async def _test_one(account: dict) -> str:
+        """'ok' | 'dead' | 'skip'"""
+        phone = account["phone"]
+        session_str = db.get_session(phone)
+        if not session_str:
+            return "dead"
+        c = None
+        try:
+            c = make_client(session_str, phone=phone, shared=False)
+            await asyncio.wait_for(c.connect(), timeout=15)
+            if not await asyncio.wait_for(c.is_user_authorized(), timeout=10):
+                return "dead"
+            await asyncio.wait_for(c.get_me(), timeout=10)
+            return "ok"
+        except DEAD_ERRORS:
+            return "dead"
+        except Exception:
+            return "skip"
+        finally:
+            if c:
+                try:
+                    await asyncio.wait_for(c.disconnect(), timeout=5)
+                except Exception:
+                    pass
+
+    for idx, acc in enumerate(accounts, 1):
+        phone  = acc["phone"]
+        result = await _test_one(acc)
+
+        if result == "ok":
+            healthy += 1
+        elif result == "dead":
+            dead.append(phone)
+            db.purge_account(phone, reason="health_check: session dead")
+            db.debug_log("health_check", phone, "PURGED", "dead session — removed")
+        else:
+            skipped += 1
+
+        # آپدیت پیشرفت هر UPDATE_EVERY اکانت یا آخرین اکانت
+        if idx % UPDATE_EVERY == 0 or idx == total:
+            dead_so_far = len(dead)
+            try:
+                await msg.edit_text(
+                    f"🩺 <b>بررسی سالم بودن اکانت‌ها</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                    f"📊 پیشرفت: <b>{idx}/{total}</b>\n"
+                    f"✅ سالم: <b>{healthy}</b>\n"
+                    f"❌ حذف شد: <b>{dead_so_far}</b>\n"
+                    f"⚠️ نامشخص (skip): <b>{skipped}</b>\n\n"
+                    + ("⏳ در حال بررسی..." if idx < total else ""),
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
+
+    # ── گزارش نهایی ──
+    dead_count = len(dead)
+    dead_list_text = ""
+    if dead_count:
+        shown = dead[:20]
+        dead_list_text = "\n\n🗑 <b>حذف‌شده‌ها:</b>\n" + "\n".join(f"  • <code>{p}</code>" for p in shown)
+        if dead_count > 20:
+            dead_list_text += f"\n  و {dead_count - 20} مورد دیگه..."
+
+    from bot.keyboards import settings_menu as _settings_menu
+    b = InlineKeyboardBuilder()
+    b.button(text="🔙 برگشت به تنظیمات", callback_data="menu:settings")
+
+    try:
+        await msg.edit_text(
+            f"🩺 <b>بررسی کامل شد</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"📋 کل اکانت‌ها: <b>{total}</b>\n"
+            f"✅ سالم: <b>{healthy}</b>\n"
+            f"❌ حذف شد: <b>{dead_count}</b>\n"
+            f"⚠️ نامشخص (شبکه/flood): <b>{skipped}</b>"
+            + dead_list_text,
+            reply_markup=b.as_markup(),
+            parse_mode="HTML",
+        )
     except Exception:
         pass
 
@@ -5043,6 +5177,167 @@ async def ep_receive_group_photos_zip(msg: types.Message, state: FSMContext):
 
     await state.clear()
     await msg.answer(result, reply_markup=accounts_menu(), parse_mode="HTML")
+
+
+# ── حذف پروفایل (عکس) همه اکانت‌ها ─────────────────────────────────────────
+
+@router.callback_query(F.data == "ep:clear_photos")
+async def cb_ep_clear_photos(cb: types.CallbackQuery):
+    if not await guard_cb(cb): return
+    accounts = db.get_all_accounts()
+    total = len(accounts)
+    if total == 0:
+        await cb.answer("❌ هیچ اکانتی وجود نداره", show_alert=True)
+        return
+    await cb.answer()
+    await cb.message.edit_text(
+        f"🗑 <b>حذف پروفایل اکانت‌ها</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"⏳ در حال پاک کردن پروفایل <b>{total}</b> اکانت...",
+        parse_mode="HTML",
+    )
+    asyncio.create_task(_clear_all_profile_photos(cb.message, accounts))
+
+
+async def _clear_all_profile_photos(msg: types.Message, accounts: list):
+    """
+    برای هر اکانت:
+      1. GetUserPhotosRequest → لیست همه عکس‌های پروفایل
+      2. DeletePhotosRequest  → حذف همه‌شون یک‌جا
+    سشن مرده → purge_account.
+    Flood → صبر می‌کنه و ادامه میده.
+    """
+    from core.engine import make_client
+    from telethon.tl.functions.photos import (
+        GetUserPhotosRequest,
+        DeletePhotosRequest,
+    )
+    from telethon.tl.types import InputPhoto
+    from telethon.errors import (
+        AuthKeyError, SessionRevokedError,
+        UserDeactivatedBanError, AuthKeyUnregisteredError,
+        AuthKeyDuplicatedError, FloodWaitError,
+    )
+    import asyncio as _aio
+
+    DEAD_ERRORS = (
+        AuthKeyError, SessionRevokedError,
+        UserDeactivatedBanError, AuthKeyUnregisteredError,
+        AuthKeyDuplicatedError,
+    )
+
+    total   = len(accounts)
+    ok      = 0      # اکانت‌هایی که پروفایلشون پاک شد (یا اصلاً عکس نداشتن)
+    fail    = 0
+    purged  = 0
+    UPDATE_EVERY = 5
+
+    for idx, acc in enumerate(accounts, 1):
+        phone = acc["phone"]
+        session_str = db.get_session(phone)
+        if not session_str:
+            fail += 1
+            continue
+
+        c = None
+        try:
+            c = make_client(session_str, phone=phone, shared=False)
+            await _aio.wait_for(c.connect(), timeout=15)
+
+            if not await _aio.wait_for(c.is_user_authorized(), timeout=10):
+                # session مرده
+                db.purge_account(phone, reason="clear_photos: unauthorized")
+                purged += 1
+                continue
+
+            # ── دریافت همه عکس‌های پروفایل ──
+            offset = 0
+            limit  = 100
+            all_photos = []
+            while True:
+                result = await _aio.wait_for(
+                    c(GetUserPhotosRequest(user_id="me", offset=offset, max_id=0, limit=limit)),
+                    timeout=20,
+                )
+                batch = result.photos
+                if not batch:
+                    break
+                all_photos.extend(batch)
+                if len(batch) < limit:
+                    break
+                offset += len(batch)
+
+            if all_photos:
+                input_photos = [
+                    InputPhoto(
+                        id=p.id,
+                        access_hash=p.access_hash,
+                        file_reference=p.file_reference,
+                    )
+                    for p in all_photos
+                ]
+                await _aio.wait_for(
+                    c(DeletePhotosRequest(id=input_photos)),
+                    timeout=30,
+                )
+
+            ok += 1
+            db.debug_log("clear_photos", phone, "OK",
+                         f"{len(all_photos)} عکس حذف شد")
+
+        except FloodWaitError as e:
+            wait = min(e.seconds, 60)
+            db.debug_log("clear_photos", phone, "FLOOD", f"wait {wait}s")
+            await _aio.sleep(wait)
+            fail += 1
+
+        except DEAD_ERRORS as e:
+            db.purge_account(phone, reason=f"clear_photos dead: {type(e).__name__}")
+            purged += 1
+
+        except Exception as e:
+            fail += 1
+            db.debug_log("clear_photos", phone, "ERR", str(e)[:120])
+
+        finally:
+            if c:
+                try:
+                    await _aio.wait_for(c.disconnect(), timeout=5)
+                except Exception:
+                    pass
+
+        if idx % UPDATE_EVERY == 0 or idx == total:
+            try:
+                await msg.edit_text(
+                    f"🗑 <b>حذف پروفایل اکانت‌ها</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                    f"📊 پیشرفت: <b>{idx}/{total}</b>\n"
+                    f"✅ پاک شد: <b>{ok}</b>\n"
+                    f"❌ خطا: <b>{fail}</b>\n"
+                    f"🗑 اکانت حذف‌شده: <b>{purged}</b>\n\n"
+                    + ("⏳ در حال ادامه..." if idx < total else ""),
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
+
+    # ── گزارش نهایی ──
+    from aiogram.utils.keyboard import InlineKeyboardBuilder as _IKB
+    b = _IKB()
+    b.button(text="🔙 برگشت به مشخصات", callback_data="ep:menu")
+
+    try:
+        await msg.edit_text(
+            f"✅ <b>حذف پروفایل‌ها تموم شد</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"✅ پاک شد: <b>{ok}</b>\n"
+            f"❌ خطا: <b>{fail}</b>\n"
+            f"🗑 اکانت مرده حذف شد: <b>{purged}</b>",
+            reply_markup=b.as_markup(),
+            parse_mode="HTML",
+        )
+    except Exception:
+        pass
 
 
 # ── /cancel برای خروج از هر state ────────────────────────────────────────────

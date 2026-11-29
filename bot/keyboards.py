@@ -198,6 +198,7 @@ def settings_menu() -> InlineKeyboardMarkup:
     b.button(text="🛡️ وضعیت نگهبان",         callback_data="set:guardian")
     b.button(text="💾 بکاپ",                  callback_data="set:backup")
     b.button(text="🔒 تنظیمات ضد لیمیت",     callback_data="set:viewguard")
+    b.button(text="🩺 بررسی سالم بودن اکانت‌ها", callback_data="set:health_check")
     b.button(text="🔙 برگشت",                 callback_data="menu:main")
     b.adjust(2)
     return b.as_markup()
@@ -319,11 +320,12 @@ def accounts_menu() -> InlineKeyboardMarkup:
 def edit_profiles_menu() -> InlineKeyboardMarkup:
     """منوی تغییر مشخصات اکانت‌ها"""
     b = InlineKeyboardBuilder()
-    b.button(text="📝 نام اکانت‌ها",        callback_data="ep:names")
-    b.button(text="📄 بیو اکانت‌ها",        callback_data="ep:bios")
-    b.button(text="🔑 یوزرنیم اکانت‌ها",   callback_data="ep:usernames")
-    b.button(text="🖼 عکس پروفایل اکانت‌ها", callback_data="ep:photos")
-    b.button(text="🔙 برگشت",              callback_data="menu:accounts")
+    b.button(text="📝 نام اکانت‌ها",          callback_data="ep:names")
+    b.button(text="📄 بیو اکانت‌ها",          callback_data="ep:bios")
+    b.button(text="🔑 یوزرنیم اکانت‌ها",     callback_data="ep:usernames")
+    b.button(text="🖼 عکس پروفایل اکانت‌ها",  callback_data="ep:photos")
+    b.button(text="🗑 حذف پروفایل اکانت‌ها",  callback_data="ep:clear_photos")
+    b.button(text="🔙 برگشت",                callback_data="menu:accounts")
     b.adjust(1)
     return b.as_markup()
 
