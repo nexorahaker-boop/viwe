@@ -4492,6 +4492,102 @@ async def cb_ep_menu(cb: types.CallbackQuery):
 
 # ── نام اکانت‌ها ──────────────────────────────────────────────────────────────
 
+async def _edit_profiles_loop(msg: types.Message, accounts: list, items: list,
+                               apply_fn, progress_label: str) -> tuple:
+    """
+    حلقه‌ی مشترک برای تغییر مشخصات (نام/بیو/یوزرنیم) روی همه‌ی اکانت‌ها.
+
+    apply_fn(client, item) -> coroutine که عملیات واقعی رو انجام میده (ممکنه FloodWaitError بده).
+
+    اصلاحات نسبت به نسخه قبل:
+    - timeout روی connect و apply_fn (قبلاً نبود → روی سشن‌های مرده می‌تونست قفل کنه)
+    - چک is_user_authorized قبل از اجرا (قبلاً نبود → خطای گمراه‌کننده می‌داد)
+    - روی FloodWaitError، یک بار صبر می‌کنه و دوباره تلاش می‌کنه (قبلاً فقط fail می‌شد)
+    - سشن‌های مرده (AuthKeyError/SessionRevoked/...) خودکار از دیتابیس پاک میشن (purge_account)
+    """
+    from core.engine import make_client
+    from telethon.errors import (
+        AuthKeyUnregisteredError, AuthKeyDuplicatedError, SessionExpiredError,
+        UserDeactivatedBanError,
+    )
+    import random
+
+    dead_errors = (
+        AuthKeyError, SessionRevokedError, UserDeactivatedBanError,
+        AuthKeyUnregisteredError, AuthKeyDuplicatedError, SessionExpiredError,
+    )
+
+    total_pairs = min(len(accounts), len(items))
+    progress_msg = await msg.answer(
+        f"⏳ {progress_label}...\n0 / {total_pairs} اکانت",
+    )
+
+    ok, fail, purged = 0, 0, 0
+    errors: list[str] = []
+
+    for idx, (acc, item) in enumerate(zip(accounts, items), 1):
+        phone = acc["phone"]
+        c = None
+        try:
+            ss = db.get_session(phone)
+            if not ss:
+                raise RuntimeError("session خالیه")
+
+            c = make_client(ss, phone=phone)
+            await asyncio.wait_for(c.connect(), timeout=20)
+
+            if not await asyncio.wait_for(c.is_user_authorized(), timeout=15):
+                raise AuthKeyUnregisteredError(request=None)
+
+            try:
+                await asyncio.wait_for(apply_fn(c, item), timeout=25)
+            except FloodWaitError as fw:
+                wait_s = min(int(getattr(fw, "seconds", 30)) + 2, 120)
+                db.debug_log("edit_profile", phone, "FLOOD_WAIT", f"{wait_s}s")
+                await asyncio.sleep(wait_s)
+                await asyncio.wait_for(apply_fn(c, item), timeout=25)  # یک بار دیگه تلاش
+
+            ok += 1
+
+        except dead_errors as e:
+            fail += 1
+            purged += 1
+            errors.append(f"📱 {phone}: سشن مرده ({type(e).__name__}) — حذف شد")
+            try:
+                db.purge_account(phone, reason=f"edit_profile dead: {type(e).__name__}")
+            except Exception as _pe:
+                db.debug_log("edit_profile", phone, "PURGE_FAIL", str(_pe)[:80])
+
+        except asyncio.TimeoutError:
+            fail += 1
+            errors.append(f"📱 {phone}: timeout (اتصال یا پاسخ کند)")
+
+        except Exception as e:
+            fail += 1
+            errors.append(f"📱 {phone}: {str(e)[:70]}")
+
+        finally:
+            if c:
+                try:
+                    await c.disconnect()
+                except Exception:
+                    pass
+
+        if idx % 5 == 0 or idx == total_pairs:
+            try:
+                await progress_msg.edit_text(
+                    f"⏳ {progress_label}...\n✅ {ok} موفق | ❌ {fail} خطا | {idx}/{total_pairs}"
+                    + (f" | 🗑 {purged} حذف شد" if purged else ""),
+                )
+            except Exception:
+                pass
+
+        # تاخیر تصادفی بین اکانت‌ها — جلوگیری از FloodWait دسته‌جمعی
+        await asyncio.sleep(random.uniform(2.5, 5.5))
+
+    return ok, fail, purged, errors
+
+
 @router.callback_query(F.data == "ep:names")
 async def cb_ep_names(cb: types.CallbackQuery, state: FSMContext):
     if not await guard_cb(cb): return
@@ -4527,54 +4623,27 @@ async def ep_receive_names(msg: types.Message, state: FSMContext):
         await msg.answer("❌ هیچ نامی یافت نشد. دقت کن با _ جدا باشن.")
         return
 
-    progress_msg = await msg.answer(
-        f"⏳ در حال تغییر نام‌ها...\n0 / {min(len(names), total)} اکانت",
-        parse_mode="HTML",
+    from telethon.tl.functions.account import UpdateProfileRequest as EditProfileRequest
+
+    async def _apply_name(c, name):
+        parts = name.split(" ", 1)
+        first = parts[0]
+        last = parts[1] if len(parts) > 1 else ""
+        await c(EditProfileRequest(first_name=first, last_name=last))
+
+    ok, fail, purged, errors = await _edit_profiles_loop(
+        msg, accounts, names, _apply_name, "در حال تغییر نام‌ها",
     )
-
-    import random
-    ok, fail = 0, 0
-    errors = []
-
-    for idx, (acc, name) in enumerate(zip(accounts, names), 1):
-        c = None
-        try:
-            from core.engine import make_client
-            from telethon.tl.functions.account import UpdateProfileRequest as EditProfileRequest
-            ss = db.get_session(acc["phone"])
-            if not ss:
-                raise RuntimeError("session خالیه")
-            c = make_client(ss, phone=acc["phone"])
-            await c.connect()
-            # تقسیم نام به first و last
-            parts = name.split(" ", 1)
-            first = parts[0]
-            last = parts[1] if len(parts) > 1 else ""
-            await c(EditProfileRequest(first_name=first, last_name=last))
-            ok += 1
-        except Exception as e:
-            fail += 1
-            errors.append(f"📱 {acc['phone']}: {str(e)[:60]}")
-        finally:
-            if c:
-                try: await c.disconnect()
-                except: pass
-
-        if idx % 5 == 0 or idx == min(len(names), total):
-            try:
-                await progress_msg.edit_text(
-                    f"⏳ تغییر نام‌ها...\n✅ {ok} موفق | ❌ {fail} خطا | {idx}/{min(len(names), total)}",
-                )
-            except: pass
-        await asyncio.sleep(random.uniform(1.5, 3.5))
 
     result = (
         "✅ <b>تغییر نام‌ها تموم شد</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n\n"
         f"✅ موفق: <b>{ok}</b>\n"
         f"❌ خطا: <b>{fail}</b>\n"
-        f"⏭ تعداد نام‌های اضافی (استفاده‌نشده): <b>{max(0, len(names) - total)}</b>"
     )
+    if purged:
+        result += f"🗑 سشن مرده (حذف‌شده از دیتابیس): <b>{purged}</b>\n"
+    result += f"⏭ تعداد نام‌های اضافی (استفاده‌نشده): <b>{max(0, len(names) - total)}</b>"
     for e in errors[:5]:
         result += f"\n🔴 <code>{e}</code>"
     if len(errors) > 5:
@@ -4621,41 +4690,14 @@ async def ep_receive_bios(msg: types.Message, state: FSMContext):
         await msg.answer("❌ هیچ بیویی یافت نشد. دقت کن با _ جدا باشن.")
         return
 
-    progress_msg = await msg.answer(
-        f"⏳ در حال تغییر بیوها...\n0 / {min(len(bios), total)} اکانت",
+    from telethon.tl.functions.account import UpdateProfileRequest as EditProfileRequest
+
+    async def _apply_bio(c, bio):
+        await c(EditProfileRequest(about=bio))
+
+    ok, fail, purged, errors = await _edit_profiles_loop(
+        msg, accounts, bios, _apply_bio, "در حال تغییر بیوها",
     )
-
-    import random
-    ok, fail = 0, 0
-    errors = []
-
-    for idx, (acc, bio) in enumerate(zip(accounts, bios), 1):
-        c = None
-        try:
-            from core.engine import make_client
-            from telethon.tl.functions.account import UpdateProfileRequest as EditProfileRequest
-            ss = db.get_session(acc["phone"])
-            if not ss:
-                raise RuntimeError("session خالیه")
-            c = make_client(ss, phone=acc["phone"])
-            await c.connect()
-            await c(EditProfileRequest(about=bio))
-            ok += 1
-        except Exception as e:
-            fail += 1
-            errors.append(f"📱 {acc['phone']}: {str(e)[:60]}")
-        finally:
-            if c:
-                try: await c.disconnect()
-                except: pass
-
-        if idx % 5 == 0 or idx == min(len(bios), total):
-            try:
-                await progress_msg.edit_text(
-                    f"⏳ تغییر بیوها...\n✅ {ok} موفق | ❌ {fail} خطا | {idx}/{min(len(bios), total)}",
-                )
-            except: pass
-        await asyncio.sleep(random.uniform(1.5, 3.5))
 
     result = (
         "✅ <b>تغییر بیوها تموم شد</b>\n"
@@ -4663,6 +4705,8 @@ async def ep_receive_bios(msg: types.Message, state: FSMContext):
         f"✅ موفق: <b>{ok}</b>\n"
         f"❌ خطا: <b>{fail}</b>"
     )
+    if purged:
+        result += f"\n🗑 سشن مرده (حذف‌شده از دیتابیس): <b>{purged}</b>"
     for e in errors[:5]:
         result += f"\n🔴 <code>{e}</code>"
     if len(errors) > 5:
@@ -4710,41 +4754,14 @@ async def ep_receive_usernames(msg: types.Message, state: FSMContext):
         await msg.answer("❌ هیچ یوزرنیمی یافت نشد. دقت کن با _ جدا باشن.")
         return
 
-    progress_msg = await msg.answer(
-        f"⏳ در حال تغییر یوزرنیم‌ها...\n0 / {min(len(parts), total)} اکانت",
+    from telethon.tl.functions.account import UpdateUsernameRequest
+
+    async def _apply_username(c, username):
+        await c(UpdateUsernameRequest(username=username))
+
+    ok, fail, purged, errors = await _edit_profiles_loop(
+        msg, accounts, parts, _apply_username, "در حال تغییر یوزرنیم‌ها",
     )
-
-    import random
-    ok, fail = 0, 0
-    errors = []
-
-    for idx, (acc, username) in enumerate(zip(accounts, parts), 1):
-        c = None
-        try:
-            from core.engine import make_client
-            from telethon.tl.functions.account import UpdateUsernameRequest
-            ss = db.get_session(acc["phone"])
-            if not ss:
-                raise RuntimeError("session خالیه")
-            c = make_client(ss, phone=acc["phone"])
-            await c.connect()
-            await c(UpdateUsernameRequest(username=username))
-            ok += 1
-        except Exception as e:
-            fail += 1
-            errors.append(f"📱 {acc['phone']} → @{username}: {str(e)[:60]}")
-        finally:
-            if c:
-                try: await c.disconnect()
-                except: pass
-
-        if idx % 5 == 0 or idx == min(len(parts), total):
-            try:
-                await progress_msg.edit_text(
-                    f"⏳ تغییر یوزرنیم‌ها...\n✅ {ok} موفق | ❌ {fail} خطا | {idx}/{min(len(parts), total)}",
-                )
-            except: pass
-        await asyncio.sleep(random.uniform(2, 5))  # برای جلوگیری از flood
 
     result = (
         "✅ <b>تغییر یوزرنیم‌ها تموم شد</b>\n"
@@ -4752,6 +4769,8 @@ async def ep_receive_usernames(msg: types.Message, state: FSMContext):
         f"✅ موفق: <b>{ok}</b>\n"
         f"❌ خطا: <b>{fail}</b>"
     )
+    if purged:
+        result += f"\n🗑 سشن مرده (حذف‌شده از دیتابیس): <b>{purged}</b>"
     for e in errors[:5]:
         result += f"\n🔴 <code>{e}</code>"
     if len(errors) > 5:
@@ -4843,38 +4862,15 @@ async def ep_receive_photos_zip(msg: types.Message, state: FSMContext):
             f"✅ {len(photos)} عکس پیدا شد.\n⏳ شروع آپلود پروفایل‌ها..."
         )
 
-        import random
-        ok, fail = 0, 0
-        errors = []
+        from telethon.tl.functions.photos import UploadProfilePhotoRequest
 
-        for idx, (acc, photo_path) in enumerate(zip(accounts, photos), 1):
-            c = None
-            try:
-                from core.engine import make_client
-                from telethon.tl.functions.photos import UploadProfilePhotoRequest
-                ss = db.get_session(acc["phone"])
-                if not ss:
-                    raise RuntimeError("session خالیه")
-                c = make_client(ss, phone=acc["phone"])
-                await c.connect()
-                uploaded = await c.upload_file(photo_path)
-                await c(UploadProfilePhotoRequest(file=uploaded))
-                ok += 1
-            except Exception as e:
-                fail += 1
-                errors.append(f"📱 {acc['phone']}: {str(e)[:60]}")
-            finally:
-                if c:
-                    try: await c.disconnect()
-                    except: pass
+        async def _apply_photo(c, photo_path):
+            uploaded = await c.upload_file(photo_path)
+            await c(UploadProfilePhotoRequest(file=uploaded))
 
-            if idx % 5 == 0 or idx == min(len(photos), total):
-                try:
-                    await progress_msg.edit_text(
-                        f"⏳ آپلود پروفایل‌ها...\n✅ {ok} موفق | ❌ {fail} خطا | {idx}/{min(len(photos), total)}",
-                    )
-                except: pass
-            await asyncio.sleep(random.uniform(2, 5))
+        ok, fail, purged, errors = await _edit_profiles_loop(
+            msg, accounts, photos, _apply_photo, "آپلود پروفایل‌ها",
+        )
 
     result = (
         "✅ <b>تغییر عکس پروفایل‌ها تموم شد</b>\n"
@@ -4883,6 +4879,8 @@ async def ep_receive_photos_zip(msg: types.Message, state: FSMContext):
         f"❌ خطا: <b>{fail}</b>\n"
         f"📷 عکس‌های استفاده‌شده: <b>{min(len(photos), total)}</b>"
     )
+    if purged:
+        result += f"\n🗑 سشن مرده (حذف‌شده از دیتابیس): <b>{purged}</b>"
     for e in errors[:5]:
         result += f"\n🔴 <code>{e}</code>"
     if len(errors) > 5:
