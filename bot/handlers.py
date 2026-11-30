@@ -4434,8 +4434,8 @@ async def fwd_receive_delay(msg: types.Message, state: FSMContext):
 async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
     """
     حلقه بی‌نهایت:
-    - هر دور همه اکانت‌ها یک بار فوروارد می‌کنن
-    - مبدأ/مقصد در هر دور عوض می‌شه (۱→۲ یا ۲→۱)
+    - همیشه فقط از گپ ۱ به گپ ۲ فوروارد می‌کنه (یک‌طرفه)
+    - هر دور فقط یک اکانت فوروارد می‌کنه (rotation — چرخش بین اکانت‌ها)
     - اگه ربات جوین اجباری پیام بده، اکانت عضو کانال‌ها میشه و retry می‌کنه
     """
     global _fwd_stats
@@ -4444,7 +4444,13 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
     from core.entity import resolve_group_entity
     from telethon.tl.functions.channels import JoinChannelRequest
 
+    # جهت همیشه ثابته: گپ ۱ → گپ ۲
+    src_group = g1
+    dst_group = g2
+    dir_label = "گروه ۱ ➜ گروه ۲"
+
     round_num = 0
+    acc_index = 0  # نشانگر چرخشی روی اکانت‌ها
 
     while True:
         accounts = db.get_all_accounts()
@@ -4455,13 +4461,13 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
         round_num += 1
         _fwd_stats["round"] = round_num
 
-        # در دورهای فرد: ۱→۲ ،  در دورهای زوج: ۲→۱
-        if round_num % 2 == 1:
-            src_group, dst_group = g1, g2
-            dir_label = "گروه ۱ ➜ گروه ۲"
-        else:
-            src_group, dst_group = g2, g1
-            dir_label = "گروه ۲ ➜ گروه ۱"
+        # انتخاب یک اکانت برای این دور (چرخش دوری)
+        acc_index = acc_index % len(accounts)
+        acc = accounts[acc_index]
+        acc_index += 1
+
+        delay = int(db.get_setting("fwd_delay_sec", "1"))
+        phone = acc["phone"]
 
         # اطلاع‌رسانی شروع دور
         try:
@@ -4469,67 +4475,57 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
                 admin_chat_id,
                 f"🔄 <b>دور {round_num} شروع شد</b>\n"
                 f"📌 جهت: {dir_label}\n"
-                f"👥 تعداد اکانت: {len(accounts)}",
+                f"📱 اکانت: <code>{phone}</code>",
                 parse_mode="HTML",
             )
         except Exception:
             pass
 
-        for acc in accounts:
-            # چک: آیا task کنسل شده؟
-            await _asyncio.sleep(0)
+        # چک: آیا task کنسل شده؟
+        await _asyncio.sleep(0)
 
-            delay = int(db.get_setting("fwd_delay_sec", "1"))
-            phone = acc["phone"]
-            client = None
+        client = None
+        try:
+            client = make_client(db.get_session(phone), phone=phone)
+            await _asyncio.wait_for(client.connect(), timeout=20)
 
-            try:
-                client = make_client(db.get_session(phone), phone=phone)
-                await _asyncio.wait_for(client.connect(), timeout=20)
-
-                if not await client.is_user_authorized():
-                    _fwd_stats["errors"] += 1
-                    continue
-
-                # ───── مرحله ۱: فوروارد از مبدأ به مقصد ─────
+            if not await client.is_user_authorized():
+                _fwd_stats["errors"] += 1
+                log.warning(f"[fwd] {phone}: unauthorized, skipping")
+            else:
                 success = await _fwd_one_account(
                     client, acc, src_group, dst_group, bot, admin_chat_id
                 )
-
                 if success:
                     _fwd_stats["forwarded"] += 1
                 else:
                     _fwd_stats["errors"] += 1
 
-            except _asyncio.CancelledError:
-                raise
-            except Exception as e:
-                _fwd_stats["errors"] += 1
-                log.warning(f"[fwd] {phone}: {e}")
-            finally:
-                if client:
-                    try:
-                        await client.disconnect()
-                    except Exception:
-                        pass
-
-            # تاخیر بین هر اکانت (حداقل ۱ ثانیه)
-            await _asyncio.sleep(max(1, delay))
+        except _asyncio.CancelledError:
+            raise
+        except Exception as e:
+            _fwd_stats["errors"] += 1
+            log.warning(f"[fwd] {phone}: {e}")
+        finally:
+            if client:
+                try:
+                    await client.disconnect()
+                except Exception:
+                    pass
 
         # پایان دور
         try:
             await bot.send_message(
                 admin_chat_id,
                 f"✅ <b>دور {round_num} تموم شد</b>\n"
-                f"✅ فوروارد موفق این دور: دیده می‌شه در آمار\n"
                 f"📊 کل موفق: {_fwd_stats['forwarded']} | خطا: {_fwd_stats['errors']}",
                 parse_mode="HTML",
             )
         except Exception:
             pass
 
-        # صبر کوتاه بین دورها
-        await _asyncio.sleep(0.5)
+        # تاخیر بین دورها
+        await _asyncio.sleep(max(1, delay))
 
 
 async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id: int) -> bool:
