@@ -4345,6 +4345,10 @@ async def cb_fwd_start(cb: types.CallbackQuery):
 
     await cb.answer("▶️ فالیت روشن شد!", show_alert=True)
     try:
+        await cb.message.answer("▶️ <b>فالیت شروع شد.</b>", parse_mode="HTML")
+    except Exception:
+        pass
+    try:
         await cb.message.edit_text(
             _fwd_status_text(g1, g2),
             reply_markup=forward_relay_menu(True),
@@ -4369,6 +4373,10 @@ async def cb_fwd_stop(cb: types.CallbackQuery):
     g1 = _get_group_id()
     g2 = _get_group2()
     await cb.answer("⏹ فالیت خاموش شد.", show_alert=True)
+    try:
+        await cb.message.answer("⏹ <b>فالیت خاموش شد.</b>", parse_mode="HTML")
+    except Exception:
+        pass
     try:
         await cb.message.edit_text(
             _fwd_status_text(g1, g2),
@@ -4469,18 +4477,6 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
         delay = int(db.get_setting("fwd_delay_sec", "1"))
         phone = acc["phone"]
 
-        # اطلاع‌رسانی شروع دور
-        try:
-            await bot.send_message(
-                admin_chat_id,
-                f"🔄 <b>دور {round_num} شروع شد</b>\n"
-                f"📌 جهت: {dir_label}\n"
-                f"📱 اکانت: <code>{phone}</code>",
-                parse_mode="HTML",
-            )
-        except Exception:
-            pass
-
         # چک: آیا task کنسل شده؟
         await _asyncio.sleep(0)
 
@@ -4512,17 +4508,6 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
                     await client.disconnect()
                 except Exception:
                     pass
-
-        # پایان دور
-        try:
-            await bot.send_message(
-                admin_chat_id,
-                f"✅ <b>دور {round_num} تموم شد</b>\n"
-                f"📊 کل موفق: {_fwd_stats['forwarded']} | خطا: {_fwd_stats['errors']}",
-                parse_mode="HTML",
-            )
-        except Exception:
-            pass
 
         # تاخیر بین دورها
         await _asyncio.sleep(max(1, delay))
