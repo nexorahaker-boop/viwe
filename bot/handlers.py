@@ -3131,7 +3131,19 @@ async def add_session(msg: types.Message, state: FSMContext):
     try:
         from telethon import TelegramClient
         from telethon.sessions import StringSession
-        c = TelegramClient(StringSession(raw_session), Config.API_ID, Config.API_HASH)
+        from core.engine import fix_session_padding
+        try:
+            fixed_session = fix_session_padding(raw_session)
+            StringSession(fixed_session)  # اعتبارسنجی زودهنگام فرمت
+        except Exception as pad_err:
+            await msg.answer(
+                f"❌ <b>فرمت String Session اشتباهه</b>:\n<code>{str(pad_err)[:150]}</code>\n\n"
+                f"مطمئن شو کل سشن رو کامل کپی کردی (بدون کم و زیاد).",
+                parse_mode="HTML",
+            )
+            await state.clear()
+            return
+        c = TelegramClient(StringSession(fixed_session), Config.API_ID, Config.API_HASH)
         await asyncio.wait_for(c.connect(), timeout=20)
 
         if not await c.is_user_authorized():
@@ -3355,16 +3367,18 @@ async def add_session_file(msg: types.Message, state: FSMContext, bot: Bot):
 # ─────────────────────────────────────────────────────────
 
 def _sqlite_session_to_string(session_path: str) -> str:
-    """فایل .session تلتون (SQLite) رو به StringSession تبدیل می‌کنه."""
+    """فایل .session تلتون (SQLite) رو به StringSession تبدیل می‌کنه.
+
+    فرمت StringSession تلتون: کاراکتر نسخه "1" (متنی، خارج از base64) +
+    base64(dc_id[1] + ip[4 یا 16] + port[2] + auth_key[256]).
+    نسخه داخل داده‌ی باینری pack نمی‌شه — این باگ قبلی باعث خطای
+    "Not a valid string" در StringSession.decode می‌شد.
+    """
     import sqlite3, struct, ipaddress, base64
     conn = sqlite3.connect(session_path)
-    cur  = conn.cursor()
+    cur = conn.cursor()
     cur.execute("SELECT dc_id, server_address, port, auth_key FROM sessions LIMIT 1")
-    row = conn.cursor().fetchone() or cur.fetchone()
-    # fetchone روی همان cursor
-    cur2 = conn.cursor()
-    cur2.execute("SELECT dc_id, server_address, port, auth_key FROM sessions LIMIT 1")
-    row = cur2.fetchone()
+    row = cur.fetchone()
     conn.close()
     if not row:
         raise ValueError("جدول sessions خالی است")
@@ -3375,9 +3389,11 @@ def _sqlite_session_to_string(session_path: str) -> str:
         ip_bytes = ipaddress.ip_address(server_address).packed
     except Exception:
         raise ValueError(f"آدرس IP نامعتبر: {server_address}")
-    # فرمت StringSession تلتون: version(1) + dc_id(1) + ip(4) + port(2) + auth_key(256)
-    data = struct.pack(">B", 1) + struct.pack(">B", dc_id) + ip_bytes + struct.pack(">H", port) + auth_key
-    return base64.urlsafe_b64encode(data).decode()
+
+    ip_len = len(ip_bytes)
+    struct_fmt = f">B{ip_len}sH256s"
+    data = struct.pack(struct_fmt, dc_id, ip_bytes, port, auth_key)
+    return "1" + base64.urlsafe_b64encode(data).decode("ascii")
 
 
 @router.message(StateFilter(AddAccount.waiting_session_zip))
