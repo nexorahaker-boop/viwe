@@ -13,7 +13,8 @@ def main_menu() -> ReplyKeyboardMarkup:
     b.row(KeyboardButton(text="👥 مدیریت اکانت‌ها"), KeyboardButton(text="📈 آمار پیشرفته"))
     b.row(KeyboardButton(text="🎬 روشن/خاموش ویو"),  KeyboardButton(text="🔄 چرخش دستی"))
     b.row(KeyboardButton(text="⚙️ تنظیمات"),          KeyboardButton(text="🎯 گروه هدف"))
-    b.row(KeyboardButton(text="🤖 استفاده از ممبرها"), KeyboardButton(text="❓ راهنما"))
+    b.row(KeyboardButton(text="🤖 استفاده از ممبرها"), KeyboardButton(text="🔢 دریافت کد ورود"))
+    b.row(KeyboardButton(text="❓ راهنما"))
     return b.as_markup(resize_keyboard=True)
 
 

@@ -10,6 +10,10 @@ class AddAccount(StatesGroup):
     waiting_session_zip  = State()
 
 
+class GetLoginCode(StatesGroup):
+    waiting_phone = State()
+
+
 class SetShiftTiming(StatesGroup):
     waiting_range = State()
 

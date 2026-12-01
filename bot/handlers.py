@@ -1,6 +1,7 @@
 """هندلرهای کامل ربات — aiogram 3"""
 import asyncio
 import logging
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -38,7 +39,7 @@ from bot.keyboards import (
     forward_relay_menu,
     forward_relay_settings_menu,
 )
-from bot.states import AddAccount, SetShiftTiming, SetGroup, SetGroup2, UseMembers, StartBotWizard, FixedChannel, EditProfiles
+from bot.states import AddAccount, SetShiftTiming, SetGroup, SetGroup2, UseMembers, StartBotWizard, FixedChannel, EditProfiles, GetLoginCode
 from core.tasks import spawn
 
 router = Router()
@@ -708,6 +709,123 @@ async def cb_use_members(cb: types.CallbackQuery, state: FSMContext):
         await cb.answer()
     except Exception:
         pass
+
+
+# ─────────────────────────────────────────────────────────
+# 🔢 دریافت کد ورود از اکانت (پیام 777000 تلگرام)
+# ─────────────────────────────────────────────────────────
+
+_LOGIN_CODE_TIMEOUT = 90  # ثانیه انتظار برای رسیدن کد
+
+
+@router.message(F.text.startswith("🔢 دریافت کد ورود"))
+async def show_get_login_code(msg: types.Message, state: FSMContext):
+    if not await guard(msg): return
+    await state.set_state(GetLoginCode.waiting_phone)
+    await msg.answer(
+        "🔢 <b>دریافت کد ورود</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        "شماره اکانتی که می‌خوای کد ورودش رو بگیری رو بفرست:\n"
+        "<code>+989123456789</code>",
+        reply_markup=cancel_menu(),
+        parse_mode="HTML",
+    )
+
+
+@router.message(StateFilter(GetLoginCode.waiting_phone))
+async def get_login_code(msg: types.Message, state: FSMContext):
+    if not await guard(msg): return
+
+    phone = _normalize_phone(msg.text or "")
+    if not phone:
+        await msg.answer("❌ فرمت شماره اشتباهه. دوباره بفرست یا انصراف بزن.")
+        return
+
+    acc = db.get_account(phone)
+    if not acc:
+        await msg.answer(
+            f"❌ اکانتی با شماره <code>{phone}</code> پیدا نشد.",
+            parse_mode="HTML",
+        )
+        return
+
+    await state.clear()
+    status_msg = await msg.answer(
+        f"⏳ در حال اتصال به <code>{phone}</code> و گوش دادن برای کد ورود...\n"
+        f"(حداکثر {_LOGIN_CODE_TIMEOUT} ثانیه)",
+        reply_markup=main_menu(),
+        parse_mode="HTML",
+    )
+
+    from telethon import events
+    from core.engine import make_client
+
+    client = None
+    handler_added = False
+    code_event = asyncio.Event()
+    result = {"text": None}
+
+    async def _on_code(event):
+        result["text"] = event.raw_text or ""
+        code_event.set()
+
+    try:
+        client = make_client(db.get_session(phone), phone=phone)
+        await client.connect()
+
+        if not await client.is_user_authorized():
+            await status_msg.edit_text(
+                "❌ <b>سشن این اکانت منقضی یا نامعتبره.</b>",
+                parse_mode="HTML",
+            )
+            return
+
+        # گوش دادن فقط به پیام‌های سرویس رسمی تلگرام (777000)
+        client.add_event_handler(_on_code, events.NewMessage(from_users=777000))
+        handler_added = True
+
+        try:
+            await asyncio.wait_for(code_event.wait(), timeout=_LOGIN_CODE_TIMEOUT)
+        except asyncio.TimeoutError:
+            await status_msg.edit_text(
+                f"⌛ <b>کدی برای <code>{phone}</code> دریافت نشد.</b>\n"
+                f"ظرف {_LOGIN_CODE_TIMEOUT} ثانیه پیامی از تلگرام نیومد.",
+                parse_mode="HTML",
+            )
+            return
+
+        text = result["text"] or ""
+        m = re.search(r"\d[\d\s\-]{2,8}\d", text)
+        code_only = re.sub(r"\D", "", m.group(0)) if m else None
+
+        reply = (
+            f"🔢 <b>کد ورود دریافت شد</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"📱 اکانت: <code>{phone}</code>\n"
+        )
+        if code_only:
+            reply += f"🔑 کد: <code>{code_only}</code>\n\n"
+        reply += f"📨 متن پیام:\n<code>{text}</code>"
+
+        await status_msg.edit_text(reply, parse_mode="HTML")
+
+    except Exception as e:
+        log.exception(f"get_login_code: {e}")
+        await status_msg.edit_text(
+            f"❌ <b>خطا</b>:\n<code>{str(e)[:200]}</code>",
+            parse_mode="HTML",
+        )
+    finally:
+        if client:
+            if handler_added:
+                try:
+                    client.remove_event_handler(_on_code)
+                except Exception:
+                    pass
+            try:
+                await client.disconnect()
+            except Exception:
+                pass
 
 
 # ─────────────────────────────────────────────────────────
