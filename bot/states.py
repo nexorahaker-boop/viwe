@@ -7,6 +7,7 @@ class AddAccount(StatesGroup):
     waiting_password     = State()
     waiting_session      = State()
     waiting_session_file = State()
+    waiting_session_zip  = State()
 
 
 class SetShiftTiming(StatesGroup):

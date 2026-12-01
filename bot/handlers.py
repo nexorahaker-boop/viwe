@@ -2963,7 +2963,7 @@ async def cb_add_method(cb: types.CallbackQuery, state: FSMContext):
             "🔑 <b>افزودن با String Session</b>\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n\n"
             "String Session اکانتت رو بفرست.\n\n"
-            "⚠️ سشن باید با <code>API_ID</code> و <code>API_HASH</code> همین بات ساخته شده باشه.",
+            "✅ سشن با هر <code>API_ID</code> و <code>API_HASH</code> که ساخته شده باشه قابل افزودنه.",
             reply_markup=cancel_menu(),
             parse_mode="HTML",
         )
@@ -2975,7 +2975,22 @@ async def cb_add_method(cb: types.CallbackQuery, state: FSMContext):
             "📂 <b>افزودن با فایل .session</b>\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n\n"
             "فایل <code>.session</code> تلتون رو اینجا بفرست.\n\n"
-            "⚠️ فایل باید با <code>API_ID</code> و <code>API_HASH</code> همین بات ساخته شده باشه.",
+            "✅ فایل با هر <code>API_ID</code> و <code>API_HASH</code> که ساخته شده باشه قابل افزودنه.",
+            reply_markup=cancel_menu(),
+            parse_mode="HTML",
+        )
+        await cb.answer()
+
+    elif method == "session_zip":
+        await state.set_state(AddAccount.waiting_session_zip)
+        await cb.message.edit_text(
+            "📦 <b>افزودن دسته‌جمعی با فایل ZIP</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            "یک فایل <code>.zip</code> حاوی فایل‌های <code>.session</code> بفرست.\n\n"
+            "• همه فایل‌های <code>.session</code> داخل ZIP خودکار پردازش میشن\n"
+            "• اکانت‌های تکراری رد میشن\n"
+            "• اکانت‌های منقضی رد میشن\n"
+            "✅ سشن‌ها با هر <code>API_ID</code> قابل افزودن هستن.",
             reply_markup=cancel_menu(),
             parse_mode="HTML",
         )
@@ -3215,6 +3230,190 @@ async def add_session_file(msg: types.Message, state: FSMContext, bot: Bot):
             if path and os.path.exists(path):
                 try: os.remove(path)
                 except Exception: pass
+
+
+# ─────────────────────────────────────────────────────────
+# افزودن دسته‌جمعی با ZIP سشن‌ها
+# ─────────────────────────────────────────────────────────
+
+def _sqlite_session_to_string(session_path: str) -> str:
+    """فایل .session تلتون (SQLite) رو به StringSession تبدیل می‌کنه."""
+    import sqlite3, struct, ipaddress, base64
+    conn = sqlite3.connect(session_path)
+    cur  = conn.cursor()
+    cur.execute("SELECT dc_id, server_address, port, auth_key FROM sessions LIMIT 1")
+    row = conn.cursor().fetchone() or cur.fetchone()
+    # fetchone روی همان cursor
+    cur2 = conn.cursor()
+    cur2.execute("SELECT dc_id, server_address, port, auth_key FROM sessions LIMIT 1")
+    row = cur2.fetchone()
+    conn.close()
+    if not row:
+        raise ValueError("جدول sessions خالی است")
+    dc_id, server_address, port, auth_key = row
+    if len(auth_key) != 256:
+        raise ValueError(f"auth_key نامعتبر: {len(auth_key)} بایت")
+    try:
+        ip_bytes = ipaddress.ip_address(server_address).packed
+    except Exception:
+        raise ValueError(f"آدرس IP نامعتبر: {server_address}")
+    # فرمت StringSession تلتون: version(1) + dc_id(1) + ip(4) + port(2) + auth_key(256)
+    data = struct.pack(">B", 1) + struct.pack(">B", dc_id) + ip_bytes + struct.pack(">H", port) + auth_key
+    return base64.urlsafe_b64encode(data).decode()
+
+
+@router.message(StateFilter(AddAccount.waiting_session_zip))
+async def add_session_zip(msg: types.Message, state: FSMContext, bot: Bot):
+    if not await guard_admin(msg): return
+
+    if not msg.document:
+        await msg.answer("❌ لطفاً یک فایل <code>.zip</code> بفرست.", parse_mode="HTML")
+        return
+
+    file_name = msg.document.file_name or ""
+    if not file_name.lower().endswith(".zip"):
+        await msg.answer("❌ فایل باید پسوند <code>.zip</code> داشته باشه.", parse_mode="HTML")
+        return
+
+    status_msg = await msg.answer("⏳ در حال دریافت و پردازش ZIP...", parse_mode="HTML")
+
+    import tempfile, os, zipfile
+    from telethon import TelegramClient
+    from telethon.sessions import StringSession
+
+    tmp_dir  = None
+    zip_path = None
+    try:
+        # دانلود ZIP
+        tmp_dir  = tempfile.mkdtemp()
+        zip_path = os.path.join(tmp_dir, "sessions.zip")
+        file_info = await bot.get_file(msg.document.file_id)
+        await bot.download_file(file_info.file_path, destination=zip_path)
+
+        # استخراج فایل‌های .session
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            session_names = [n for n in zf.namelist() if n.lower().endswith(".session")]
+            if not session_names:
+                await status_msg.edit_text("❌ هیچ فایل <code>.session</code> داخل ZIP پیدا نشد.", parse_mode="HTML")
+                await state.clear()
+                return
+            zf.extractall(tmp_dir)
+
+        total    = len(session_names)
+        added    = 0
+        skipped  = 0
+        expired  = 0
+        errors   = []
+
+        await status_msg.edit_text(
+            f"📦 <b>{total} فایل سشن پیدا شد</b>\n⏳ در حال بررسی...",
+            parse_mode="HTML",
+        )
+
+        for name in session_names:
+            session_file = os.path.join(tmp_dir, name)
+            phone_label  = os.path.splitext(os.path.basename(name))[0]
+            c = None
+            try:
+                # تبدیل SQLite session به StringSession
+                try:
+                    ss_str = _sqlite_session_to_string(session_file)
+                except Exception as conv_err:
+                    errors.append(f"<code>{phone_label}</code>: تبدیل ناموفق — {str(conv_err)[:60]}")
+                    skipped += 1
+                    continue
+
+                # اتصال و بررسی
+                c = TelegramClient(StringSession(ss_str), Config.API_ID, Config.API_HASH,
+                                   connection_retries=2, retry_delay=1, timeout=20)
+                await asyncio.wait_for(c.connect(), timeout=20)
+
+                if not await c.is_user_authorized():
+                    expired += 1
+                    errors.append(f"<code>{phone_label}</code>: منقضی یا لاگ‌اوت شده")
+                    await c.disconnect()
+                    continue
+
+                me    = await c.get_me()
+                phone = getattr(me, "phone", None)
+                if phone and not phone.startswith("+"):
+                    phone = "+" + phone
+                phone_key = phone or f"id:{me.id}"
+
+                # چک تکراری
+                try:
+                    exists = db.get_account(phone_key)
+                except Exception:
+                    exists = None
+
+                if exists:
+                    skipped += 1
+                    errors.append(f"<code>{phone_key}</code>: قبلاً ثبت شده")
+                    await c.disconnect()
+                    continue
+
+                await _join_group(c)
+                saved_ss = c.session.save()
+                await c.disconnect()
+
+                acc_id = db.add_account(phone_key, saved_ss, added_by=msg.from_user.id)
+                try:
+                    from core.pool import POOL
+                    t = spawn(POOL.add_account_live(phone_key))
+                    POOL._bg.add(t)
+                    t.add_done_callback(POOL._bg.discard)
+                except Exception as _pe:
+                    db.debug_log("handlers", "pool_add_zip", "WARN", f"{type(_pe).__name__}: {_pe}")
+
+                added += 1
+
+            except asyncio.TimeoutError:
+                expired += 1
+                errors.append(f"<code>{phone_label}</code>: Timeout — سرور پاسخ نداد")
+                if c:
+                    try: await c.disconnect()
+                    except Exception: pass
+            except Exception as e:
+                skipped += 1
+                errors.append(f"<code>{phone_label}</code>: {str(e)[:80]}")
+                if c:
+                    try: await c.disconnect()
+                    except Exception: pass
+
+        # گزارش نهایی
+        report = (
+            f"📦 <b>پردازش ZIP تموم شد</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"📊 کل فایل‌ها: <b>{total}</b>\n"
+            f"✅ اضافه شد: <b>{added}</b>\n"
+            f"🔴 منقضی/Timeout: <b>{expired}</b>\n"
+            f"⚠️ رد شد: <b>{skipped}</b>\n"
+        )
+        if errors:
+            detail = "\n".join(errors[:10])
+            if len(errors) > 10:
+                detail += f"\n<i>و {len(errors)-10} مورد دیگر...</i>"
+            report += f"\n<b>جزئیات:</b>\n{detail}"
+
+        await status_msg.edit_text(report, reply_markup=main_menu(), parse_mode="HTML")
+        await state.clear()
+
+    except zipfile.BadZipFile:
+        await status_msg.edit_text("❌ فایل ZIP خراب یا ناقص است.", parse_mode="HTML")
+        await state.clear()
+    except Exception as e:
+        log.exception(f"add_session_zip: {e}")
+        await status_msg.edit_text(
+            f"❌ <b>خطا در پردازش ZIP</b>:\n<code>{str(e)[:200]}</code>",
+            parse_mode="HTML",
+        )
+        await state.clear()
+    finally:
+        # پاکسازی پوشه موقت
+        if tmp_dir and os.path.isdir(tmp_dir):
+            import shutil
+            try: shutil.rmtree(tmp_dir)
+            except Exception: pass
 
 
 # FSM: افزودن اکانت
