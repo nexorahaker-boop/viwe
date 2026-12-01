@@ -3395,7 +3395,8 @@ async def add_session_zip(msg: types.Message, state: FSMContext, bot: Bot):
                 detail += f"\n<i>و {len(errors)-10} مورد دیگر...</i>"
             report += f"\n<b>جزئیات:</b>\n{detail}"
 
-        await status_msg.edit_text(report, reply_markup=main_menu(), parse_mode="HTML")
+        await status_msg.edit_text(report, parse_mode="HTML")
+        await msg.answer("👇 منوی اصلی:", reply_markup=main_menu())
         await state.clear()
 
     except zipfile.BadZipFile:
