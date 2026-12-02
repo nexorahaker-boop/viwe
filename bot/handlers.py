@@ -11,6 +11,7 @@ log = logging.getLogger(__name__)
 from aiogram import types, Router, F, Bot
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
+from aiogram.exceptions import TelegramBadRequest
 from telethon import TelegramClient
 from telethon.sessions import StringSession
 from telethon.errors import (
@@ -718,6 +719,34 @@ async def cb_use_members(cb: types.CallbackQuery, state: FSMContext):
 _LOGIN_CODE_TIMEOUT = 90  # ثانیه انتظار برای رسیدن کد
 
 
+_PERSIAN_DIGIT_WORDS = {
+    "0": "صفر", "1": "یک", "2": "دو", "3": "سه", "4": "چهار",
+    "5": "پنج", "6": "شش", "7": "هفت", "8": "هشت", "9": "نه",
+}
+
+
+def _digits_to_persian_words(digits: str) -> str:
+    """کد رو رقم‌به‌رقم به کلمه‌ی فارسی تبدیل می‌کنه. مثلاً '12524' -> 'یک دو پنج دو چهار'."""
+    return " ".join(_PERSIAN_DIGIT_WORDS.get(d, d) for d in digits)
+
+
+async def _safe_edit(status_msg: types.Message, fallback_target: types.Message, text: str, **kwargs):
+    """ادیت امن: اگه edit_text به هر دلیلی (مثل 'message can't be edited') شکست بخوره،
+    به‌جاش یه پیام جدید می‌فرسته تا کاربر هیچ‌وقت خطای خام نبینه."""
+    try:
+        await status_msg.edit_text(text, **kwargs)
+    except TelegramBadRequest:
+        try:
+            await fallback_target.answer(text, **kwargs)
+        except Exception:
+            pass
+    except Exception:
+        try:
+            await fallback_target.answer(text, **kwargs)
+        except Exception:
+            pass
+
+
 @router.message(F.text.startswith("🔢 دریافت کد ورود"))
 async def show_get_login_code(msg: types.Message, state: FSMContext):
     if not await guard(msg): return
@@ -753,7 +782,6 @@ async def get_login_code(msg: types.Message, state: FSMContext):
     status_msg = await msg.answer(
         f"⏳ در حال اتصال به <code>{phone}</code> و گوش دادن برای کد ورود...\n"
         f"(حداکثر {_LOGIN_CODE_TIMEOUT} ثانیه)",
-        reply_markup=main_menu(),
         parse_mode="HTML",
     )
 
@@ -774,7 +802,8 @@ async def get_login_code(msg: types.Message, state: FSMContext):
         await client.connect()
 
         if not await client.is_user_authorized():
-            await status_msg.edit_text(
+            await _safe_edit(
+                status_msg, msg,
                 "❌ <b>سشن این اکانت منقضی یا نامعتبره.</b>",
                 parse_mode="HTML",
             )
@@ -787,7 +816,8 @@ async def get_login_code(msg: types.Message, state: FSMContext):
         try:
             await asyncio.wait_for(code_event.wait(), timeout=_LOGIN_CODE_TIMEOUT)
         except asyncio.TimeoutError:
-            await status_msg.edit_text(
+            await _safe_edit(
+                status_msg, msg,
                 f"⌛ <b>کدی برای <code>{phone}</code> دریافت نشد.</b>\n"
                 f"ظرف {_LOGIN_CODE_TIMEOUT} ثانیه پیامی از تلگرام نیومد.",
                 parse_mode="HTML",
@@ -804,14 +834,16 @@ async def get_login_code(msg: types.Message, state: FSMContext):
             f"📱 اکانت: <code>{phone}</code>\n"
         )
         if code_only:
-            reply += f"🔑 کد: <code>{code_only}</code>\n\n"
+            reply += f"🔑 کد: <code>{code_only}</code>\n"
+            reply += f"🗣 به حروف: <b>{_digits_to_persian_words(code_only)}</b>\n\n"
         reply += f"📨 متن پیام:\n<code>{text}</code>"
 
-        await status_msg.edit_text(reply, parse_mode="HTML")
+        await _safe_edit(status_msg, msg, reply, parse_mode="HTML")
 
     except Exception as e:
         log.exception(f"get_login_code: {e}")
-        await status_msg.edit_text(
+        await _safe_edit(
+            status_msg, msg,
             f"❌ <b>خطا</b>:\n<code>{str(e)[:200]}</code>",
             parse_mode="HTML",
         )
