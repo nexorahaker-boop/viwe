@@ -2502,7 +2502,15 @@ async def cb_ns_set(cb: types.CallbackQuery):
         return
 
     old = POOL.num_shifts
-    await asyncio.to_thread(POOL.set_num_shifts, n)
+    try:
+        await asyncio.to_thread(POOL.set_num_shifts, n)
+    except Exception as e:
+        log.exception(f"cb_ns_set set_num_shifts: {e}")
+        await cb.answer(
+            f"⚠️ خطا در ارتباط با دیتابیس، دوباره امتحان کن:\n{str(e)[:150]}",
+            show_alert=True,
+        )
+        return
 
     # توزیع مجدد round-robin اکانت‌ها روی شیفت‌های جدید
     phones = list(POOL.all_phones)
@@ -2522,7 +2530,18 @@ async def cb_ns_set(cb: types.CallbackQuery):
         for idx, phone in enumerate(phones):
             bucket = (idx % n) + 1
             db.update_account_shift(phone, str(bucket))
-    await asyncio.to_thread(_save_shifts)
+    try:
+        await asyncio.to_thread(_save_shifts)
+    except Exception as e:
+        log.exception(f"cb_ns_set save_shifts: {e}")
+        try:
+            await cb.message.answer(
+                f"⚠️ توزیع توی دیتابیس کامل ذخیره نشد (اتصال قطع شد): <code>{str(e)[:150]}</code>\n"
+                f"دوباره روی «🔄 توزیع مجدد» بزن.",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
     try:
         await cb.message.edit_text(
             _build_num_shifts_text(POOL),
@@ -2560,7 +2579,18 @@ async def cb_ns_redistribute(cb: types.CallbackQuery):
         f"✅ {len(phones)} اکانت روی {n} شیفت توزیع شد",
         show_alert=True,
     )
-    await asyncio.to_thread(_save_shifts)
+    try:
+        await asyncio.to_thread(_save_shifts)
+    except Exception as e:
+        log.exception(f"cb_ns_redistribute save_shifts: {e}")
+        try:
+            await cb.message.answer(
+                f"⚠️ توزیع توی دیتابیس کامل ذخیره نشد (اتصال قطع شد): <code>{str(e)[:150]}</code>\n"
+                f"دوباره روی «🔄 توزیع مجدد» بزن.",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
     try:
         await cb.message.edit_text(
             _build_num_shifts_text(POOL),
@@ -3586,18 +3616,26 @@ async def add_session_zip(msg: types.Message, state: FSMContext, bot: Bot):
 # FSM: افزودن اکانت
 # ─────────────────────────────────────────────────────────
 async def _join_group(client):
-    group_id = _get_group_id()
-    if not group_id:
-        return
-    try:
-        from core.entity import resolve_group_entity
-        entity = await resolve_group_entity(client, group_id, timeout=15)
-        from telethon.tl.functions.channels import JoinChannelRequest
-        await client(JoinChannelRequest(entity))
-    except Exception as e:
-        err = str(e).lower()
-        if "already" not in err and "participant" not in err:
-            db.debug_log("handlers", "join_group", "WARN", f"{type(e).__name__}: {str(e)[:100]}")
+    """اکانت رو به هر دو گروه هدف (گپ اول و گپ دوم) عضو می‌کنه."""
+    groups = []
+    g1 = _get_group_id()
+    if g1:
+        groups.append(g1)
+    g2 = _get_group2()
+    if g2 and g2 != g1:
+        groups.append(g2)
+
+    for group_id in groups:
+        try:
+            from core.entity import resolve_group_entity
+            entity = await resolve_group_entity(client, group_id, timeout=15)
+            from telethon.tl.functions.channels import JoinChannelRequest
+            await client(JoinChannelRequest(entity))
+        except Exception as e:
+            err = str(e).lower()
+            if "already" not in err and "participant" not in err:
+                db.debug_log("handlers", "join_group", "WARN",
+                             f"group={group_id} {type(e).__name__}: {str(e)[:100]}")
 
 
 @router.message(F.text.in_({"➕ افزودن اکانت", "➕ افزودن", "➕ افزودن جدید"}))

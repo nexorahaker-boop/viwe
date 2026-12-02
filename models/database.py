@@ -20,6 +20,50 @@ def _get_client() -> Client:
     return _supabase
 
 
+def _reset_client():
+    """کلاینت Supabase فعلی رو دور می‌ریزه تا دفعه‌ی بعد یکی تازه (با کانکشن HTTP جدید) ساخته بشه."""
+    global _supabase
+    _supabase = None
+
+
+def _is_connection_drop_error(e: Exception) -> bool:
+    """تشخیص خطاهای مربوط به قطع شدن کانکشن HTTP (قابل retry)."""
+    name = type(e).__name__
+    msg = str(e)
+    return (
+        "RemoteProtocolError" in name
+        or "ConnectError" in name
+        or "ConnectTimeout" in name
+        or "ReadTimeout" in name
+        or "Server disconnected" in msg
+        or "Connection reset" in msg
+    )
+
+
+def _supabase_call(fn, *args, retries: int = 2, **kwargs):
+    """اجرای یک تابع Supabase با retry خودکار در صورت قطع شدن کانکشن.
+
+    بعضی وقت‌ها کانکشن keep-alive بین بات و Supabase توسط سرور یا
+    پروکسی بسته می‌شه (مخصوصاً بعد از بیکار بودن یا زدن پشت‌سرهم
+    چندتا درخواست توی یه حلقه). httpx تا وقتی درخواست بعدی رو نزنه
+    متوجه قطعی نمی‌شه و با ``RemoteProtocolError: Server disconnected``
+    fail می‌کنه. این تابع در این حالت کلاینت رو از نو می‌سازه و
+    درخواست رو دوباره امتحان می‌کنه.
+    """
+    last_err = None
+    for attempt in range(retries):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as e:
+            if _is_connection_drop_error(e) and attempt < retries - 1:
+                last_err = e
+                _reset_client()
+                continue
+            raise
+    if last_err:
+        raise last_err
+
+
 # ── رمزنگاری session ──────────────────────────────────────────
 def _get_fernet() -> Fernet:
     kb = hashlib.sha256(Config.ENCRYPTION_KEY.encode()).digest()
@@ -99,8 +143,10 @@ def get_setting(key: str, default=None):
 
 
 def set_setting(key: str, value):
-    sb = _get_client()
-    sb.table("settings").upsert({"key": key, "value": str(value)}).execute()
+    def _do():
+        sb = _get_client()
+        sb.table("settings").upsert({"key": key, "value": str(value)}).execute()
+    _supabase_call(_do)
 
 
 def get_all_settings() -> dict:
@@ -216,14 +262,16 @@ def set_target_group2(ref):
 
 def _fetch_all(table: str, columns: str = "*", order: str | None = None, page: int = 1000) -> list[dict]:
     """همه ردیف‌ها — Supabase پیش‌فرض فقط ۱۰۰۰ ردیف برمی‌گردونه."""
-    sb = _get_client()
     out: list[dict] = []
     start = 0
     while True:
-        q = sb.table(table).select(columns)
-        if order:
-            q = q.order(order)
-        rows = q.range(start, start + page - 1).execute().data or []
+        def _do(start=start):
+            sb = _get_client()
+            q = sb.table(table).select(columns)
+            if order:
+                q = q.order(order)
+            return q.range(start, start + page - 1).execute().data or []
+        rows = _supabase_call(_do)
         out.extend(rows)
         if len(rows) < page:
             return out
@@ -290,9 +338,11 @@ def get_admin_account_counts() -> dict:
 
 
 def get_account(phone: str) -> dict | None:
-    sb = _get_client()
-    res = sb.table("accounts").select("*").eq("phone", phone).limit(1).execute()
-    return res.data[0] if res and res.data else None
+    def _do():
+        sb = _get_client()
+        res = sb.table("accounts").select("*").eq("phone", phone).limit(1).execute()
+        return res.data[0] if res and res.data else None
+    return _supabase_call(_do)
 
 
 def get_all_accounts() -> list[dict]:
@@ -315,12 +365,14 @@ def update_account_status(phone: str, status: str, error: str | None = None, unt
 
 
 def update_account_shift(phone: str, shift: str):
-    sb = _get_client()
-    # فقط اکانت‌هایی که session دارن آپدیت بشن — جلوگیری از NOT NULL constraint error
-    sb.table("accounts").update({"shift": shift}) \
-      .eq("phone", phone) \
-      .not_.is_("session_encrypted", "null") \
-      .execute()
+    def _do():
+        sb = _get_client()
+        # فقط اکانت‌هایی که session دارن آپدیت بشن — جلوگیری از NOT NULL constraint error
+        sb.table("accounts").update({"shift": shift}) \
+          .eq("phone", phone) \
+          .not_.is_("session_encrypted", "null") \
+          .execute()
+    _supabase_call(_do)
 
 
 def get_session(phone: str) -> str | None:
@@ -329,8 +381,10 @@ def get_session(phone: str) -> str | None:
 
 
 def delete_account(phone: str):
-    sb = _get_client()
-    sb.table("accounts").delete().eq("phone", phone).execute()
+    def _do():
+        sb = _get_client()
+        sb.table("accounts").delete().eq("phone", phone).execute()
+    _supabase_call(_do)
 
 
 # ── خطاهای مرگبار Telethon — اکانت باید کلاً پاک بشه ─────────
