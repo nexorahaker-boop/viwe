@@ -7,31 +7,18 @@ splus_sales_bot.py — ربات فروش شماره مجازی برای سروش
       from splus_sales_bot import start_splus_bot
       spawn(start_splus_bot())
 
-متغیرهای .env جدید که باید اضافه کنی:
+متغیرهای .env جدید:
   SPLUS_BOT_TOKEN=<توکن ربات سروش‌پلاس>
   SPLUS_OWNER_ID=64621354
-  SPLUS_SUPPORT_IDS=64621354        # آیدی‌های عددی ادمین‌ها با کاما
+  SPLUS_SUPPORT_IDS=64621354
   SPLUS_API_BASE=https://api.splus.ir/bot
 
-جداول Supabase جدید (splus_supabase_schema.sql):
-  splus_users, splus_virtual_numbers, splus_orders,
-  splus_country_prices, splus_support_threads, splus_wallet_txns
-
-نحوه دریافت کد — مهم‌ترین بخش منطق:
-  هر شماره‌ای که توی splus_virtual_numbers ثبت میکنی (مثلاً +123456789)
-  باید دقیقاً همون شماره‌ای باشه که توی جدول accounts ربات ویو هم
-  هست و session معتبر (authorize‌شده) داره — چون همین شماره‌هاست که
-  قبلاً برای ویو/جوین استفاده میشدن.
-
-  وقتی کاربر این شماره رو از سروش‌پلاس میخره:
-    ۱. ربات با Telethon (از همون session ذخیره‌شده) به اکانت +123456789 وصل میشه
-    ۲. پیام‌های ربات «Verification Codes» (777000) رو در چت همون اکانت پول میکنه
-    ۳. چون سروش‌پلاس کد رو دقیقاً به همین شماره (+123456789) پیامک/تلگرام میکنه،
-       کد همونجا میاد
-    ۴. ربات کد رو میخونه و مستقیم به کاربر در چت سروش‌پلاس تحویل میده
-
-  پس هیچ اکانت ثابت جداگانه‌ای لازم نیست — هر شماره فروخته‌شده
-  خودش منبع کد خودشه.
+ویژگی‌های جدید:
+  ✅ sync خودکار شماره‌های accounts → splus_virtual_numbers
+  ✅ تشخیص خودکار کشور از پیش‌شماره بین‌الملل
+  ✅ شماره‌های +98 (ایران) به‌طور خودکار حذف می‌شوند
+  ✅ فقط قیمت هر کشور رو از پنل مشخص می‌کنی
+  ✅ باگ race condition در دریافت کد برطرف شد
 """
 
 from __future__ import annotations
@@ -60,17 +47,13 @@ SUPPORT_IDS: List[int] = [
     int(x.strip()) for x in os.getenv("SPLUS_SUPPORT_IDS", str(OWNER_ID)).split(",")
     if x.strip().isdigit()
 ]
-# آیدی چت ربات Verification Codes تلگرام (پیش‌فرض آیدی ربات رسمی تلگرام)
-TG_VERIFICATION_BOT   = os.getenv("TG_VERIFICATION_BOT", "777000")
+TG_VERIFICATION_BOT = os.getenv("TG_VERIFICATION_BOT", "777000")
 
-# ⚠️ نکته مهم:
-# دیگه نیازی به TG_CODE_ACCOUNT_PHONE نیست. شماره‌ای که در splus_virtual_numbers
-# ثبت میکنی (مثلاً +123456789) باید دقیقاً همون phone در جدول accounts ربات ویو
-# باشه و session معتبر (authorize‌شده) داشته باشه. کد از همون اکانت خونده میشه.
-
-CODE_WAIT_SEC   = 90   # سقف انتظار برای کد
-WALLET_MAX      = 2_000_000
-WALLET_WITHDRAW_MIN = 50_000
+CODE_WAIT_SEC        = 90
+WALLET_MAX           = 2_000_000
+WALLET_WITHDRAW_MIN  = 50_000
+# هر چند ثانیه شماره‌های جدید از accounts sync بشن
+SYNC_INTERVAL_SEC    = 300  # 5 دقیقه
 
 TERMS_FA = """
 📋 *قوانین فروشگاه*
@@ -99,8 +82,9 @@ TERMS_FA = """
 """
 
 SUPABASE_SQL = """
--- ━━━━━━━━━━━━━━━━ SUPABASE DDL ━━━━━━━━━━━━━━━━
+-- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 -- این SQL رو در Supabase SQL Editor اجرا کن
+-- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 create table if not exists splus_users (
   user_id       bigint primary key,
@@ -112,8 +96,8 @@ create table if not exists splus_users (
 );
 
 create table if not exists splus_country_prices (
-  country       text primary key,   -- e.g. "ایران", "روسیه"
-  price         bigint not null,     -- تومان
+  country       text primary key,
+  price         bigint not null,
   flag          text default ''
 );
 
@@ -133,7 +117,6 @@ create table if not exists splus_orders (
   phone         text not null,
   amount        bigint not null,
   status        text default 'pending_payment',
-  -- pending_payment | pending_confirm | confirmed | delivered | cancelled
   receipt_file_id text,
   created_at    timestamptz default now(),
   confirmed_at  timestamptz
@@ -143,7 +126,7 @@ create table if not exists splus_support_threads (
   id            bigserial primary key,
   user_id       bigint not null,
   admin_id      bigint,
-  last_msg_from text,   -- 'user' | 'admin'
+  last_msg_from text,
   open          bool default true,
   created_at    timestamptz default now()
 );
@@ -151,13 +134,11 @@ create table if not exists splus_support_threads (
 create table if not exists splus_wallet_txns (
   id            bigserial primary key,
   user_id       bigint not null,
-  amount        bigint not null,  -- مثبت = شارژ، منفی = برداشت/خرید
+  amount        bigint not null,
   note          text,
   created_at    timestamptz default now()
 );
 
--- ━━━━━━━━━━━━━━━━ SETTINGS in existing settings table ━━━━━━━━━━━━━━━━
--- card_number و card_owner برای تنظیم از پنل مالک
 insert into settings(key,value) values
   ('splus_card_number',''),
   ('splus_card_owner','')
@@ -166,11 +147,253 @@ on conflict(key) do nothing;
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# SUPABASE WRAPPER (reuses viwe's existing client)
+# تشخیص کشور از پیش‌شماره بین‌الملل
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# نقشه: پیش‌شماره → (نام کشور، پرچم)
+# مرتب‌شده از بلندترین به کوتاه‌ترین برای greedy match
+_COUNTRY_PREFIX_MAP: List[Tuple[str, str, str]] = [
+    # ─── ۴ رقمی ───
+    ("1242", "باهاما", "🇧🇸"),
+    ("1246", "باربادوس", "🇧🇧"),
+    ("1264", "آنگویلا", "🇦🇮"),
+    ("1268", "آنتیگوا و باربودا", "🇦🇬"),
+    ("1284", "جزایر ویرجین بریتانیا", "🇻🇬"),
+    ("1340", "جزایر ویرجین آمریکا", "🇻🇮"),
+    ("1345", "جزایر کیمن", "🇰🇾"),
+    ("1441", "برمودا", "🇧🇲"),
+    ("1473", "گرنادا", "🇬🇩"),
+    ("1649", "جزایر تورکس و کایکوس", "🇹🇨"),
+    ("1664", "مونتسرات", "🇲🇸"),
+    ("1670", "جزایر ماریانای شمالی", "🇲🇵"),
+    ("1671", "گوام", "🇬🇺"),
+    ("1684", "ساموآی آمریکا", "🇦🇸"),
+    ("1721", "سنت مارتن", "🇸🇽"),
+    ("1758", "سنت لوسیا", "🇱🇨"),
+    ("1767", "دومینیکا", "🇩🇲"),
+    ("1784", "سنت وینسنت و گرنادین‌ها", "🇻🇨"),
+    ("1787", "پورتوریکو", "🇵🇷"),
+    ("1809", "جمهوری دومینیکن", "🇩🇴"),
+    ("1829", "جمهوری دومینیکن", "🇩🇴"),
+    ("1849", "جمهوری دومینیکن", "🇩🇴"),
+    ("1868", "ترینیداد و توباگو", "🇹🇹"),
+    ("1869", "سنت کیتس و نویس", "🇰🇳"),
+    ("1876", "جامائیکا", "🇯🇲"),
+    ("1939", "پورتوریکو", "🇵🇷"),
+    # ─── ۳ رقمی ───
+    ("355", "آلبانی", "🇦🇱"),
+    ("213", "الجزایر", "🇩🇿"),
+    ("376", "آندورا", "🇦🇩"),
+    ("244", "آنگولا", "🇦🇴"),
+    ("374", "ارمنستان", "🇦🇲"),
+    ("297", "آروبا", "🇦🇼"),
+    ("994", "آذربایجان", "🇦🇿"),
+    ("973", "بحرین", "🇧🇭"),
+    ("880", "بنگلادش", "🇧🇩"),
+    ("375", "بلاروس", "🇧🇾"),
+    ("501", "بلیز", "🇧🇿"),
+    ("229", "بنین", "🇧🇯"),
+    ("975", "بوتان", "🇧🇹"),
+    ("591", "بولیوی", "🇧🇴"),
+    ("387", "بوسنی و هرزگوین", "🇧🇦"),
+    ("267", "بوتسوانا", "🇧🇼"),
+    ("673", "برونئی", "🇧🇳"),
+    ("359", "بلغارستان", "🇧🇬"),
+    ("226", "بورکینافاسو", "🇧🇫"),
+    ("257", "بوروندی", "🇧🇮"),
+    ("855", "کامبوج", "🇰🇭"),
+    ("237", "کامرون", "🇨🇲"),
+    ("238", "کیپ‌ورد", "🇨🇻"),
+    ("236", "جمهوری آفریقای مرکزی", "🇨🇫"),
+    ("235", "چاد", "🇹🇩"),
+    ("682", "جزایر کوک", "🇨🇰"),
+    ("506", "کاستاریکا", "🇨🇷"),
+    ("385", "کرواسی", "🇭🇷"),
+    ("357", "قبرس", "🇨🇾"),
+    ("420", "چک", "🇨🇿"),
+    ("243", "جمهوری دموکراتیک کنگو", "🇨🇩"),
+    ("253", "جیبوتی", "🇩🇯"),
+    ("593", "اکوادور", "🇪🇨"),
+    ("503", "السالوادور", "🇸🇻"),
+    ("240", "گینه استوایی", "🇬🇶"),
+    ("291", "اریتره", "🇪🇷"),
+    ("372", "استونی", "🇪🇪"),
+    ("268", "اسواتینی", "🇸🇿"),
+    ("251", "اتیوپی", "🇪🇹"),
+    ("679", "فیجی", "🇫🇯"),
+    ("358", "فنلاند", "🇫🇮"),
+    ("241", "گابن", "🇬🇦"),
+    ("220", "گامبیا", "🇬🇲"),
+    ("995", "گرجستان", "🇬🇪"),
+    ("233", "غنا", "🇬🇭"),
+    ("350", "جبل‌الطارق", "🇬🇮"),
+    ("299", "گرینلند", "🇬🇱"),
+    ("502", "گواتمالا", "🇬🇹"),
+    ("224", "گینه", "🇬🇳"),
+    ("245", "گینه‌بیسائو", "🇬🇼"),
+    ("592", "گویان", "🇬🇾"),
+    ("509", "هائیتی", "🇭🇹"),
+    ("504", "هندوراس", "🇭🇳"),
+    ("852", "هنگ‌کنگ", "🇭🇰"),
+    ("354", "ایسلند", "🇮🇸"),
+    ("964", "عراق", "🇮🇶"),
+    ("353", "ایرلند", "🇮🇪"),
+    ("972", "اسرائیل", "🇮🇱"),
+    ("225", "ساحل عاج", "🇨🇮"),
+    ("962", "اردن", "🇯🇴"),
+    ("254", "کنیا", "🇰🇪"),
+    ("686", "کیریباتی", "🇰🇮"),
+    ("383", "کوزوو", "🇽🇰"),
+    ("965", "کویت", "🇰🇼"),
+    ("996", "قرقیزستان", "🇰🇬"),
+    ("856", "لائوس", "🇱🇦"),
+    ("371", "لتونی", "🇱🇻"),
+    ("961", "لبنان", "🇱🇧"),
+    ("266", "لسوتو", "🇱🇸"),
+    ("231", "لیبریا", "🇱🇷"),
+    ("218", "لیبی", "🇱🇾"),
+    ("423", "لیختن‌اشتاین", "🇱🇮"),
+    ("370", "لیتوانی", "🇱🇹"),
+    ("352", "لوکزامبورگ", "🇱🇺"),
+    ("853", "ماکائو", "🇲🇴"),
+    ("261", "ماداگاسکار", "🇲🇬"),
+    ("265", "مالاوی", "🇲🇼"),
+    ("960", "مالدیو", "🇲🇻"),
+    ("223", "مالی", "🇲🇱"),
+    ("356", "مالت", "🇲🇹"),
+    ("692", "جزایر مارشال", "🇲🇭"),
+    ("222", "موریتانی", "🇲🇷"),
+    ("230", "موریس", "🇲🇺"),
+    ("262", "رئونیون", "🇷🇪"),
+    ("691", "میکرونزی", "🇫🇲"),
+    ("373", "مولداوی", "🇲🇩"),
+    ("976", "مغولستان", "🇲🇳"),
+    ("382", "مونته‌نگرو", "🇲🇪"),
+    ("212", "مراکش", "🇲🇦"),
+    ("258", "موزامبیک", "🇲🇿"),
+    ("264", "نامیبیا", "🇳🇦"),
+    ("674", "نائورو", "🇳🇷"),
+    ("977", "نپال", "🇳🇵"),
+    ("505", "نیکاراگوئه", "🇳🇮"),
+    ("227", "نیجر", "🇳🇪"),
+    ("234", "نیجریه", "🇳🇬"),
+    ("683", "نیوئه", "🇳🇺"),
+    ("968", "عمان", "🇴🇲"),
+    ("680", "پالائو", "🇵🇼"),
+    ("970", "فلسطین", "🇵🇸"),
+    ("507", "پاناما", "🇵🇦"),
+    ("675", "پاپوآ گینه نو", "🇵🇬"),
+    ("595", "پاراگوئه", "🇵🇾"),
+    ("974", "قطر", "🇶🇦"),
+    ("242", "جمهوری کنگو", "🇨🇬"),
+    ("381", "صربستان", "🇷🇸"),
+    ("232", "سیرالئون", "🇸🇱"),
+    ("677", "جزایر سلیمان", "🇸🇧"),
+    ("252", "سومالی", "🇸🇴"),
+    ("211", "سودان جنوبی", "🇸🇸"),
+    ("249", "سودان", "🇸🇩"),
+    ("597", "سورینام", "🇸🇷"),
+    ("268", "اسواتینی", "🇸🇿"),
+    ("963", "سوریه", "🇸🇾"),
+    ("886", "تایوان", "🇹🇼"),
+    ("992", "تاجیکستان", "🇹🇯"),
+    ("255", "تانزانیا", "🇹🇿"),
+    ("228", "توگو", "🇹🇬"),
+    ("676", "تونگا", "🇹🇴"),
+    ("216", "تونس", "🇹🇳"),
+    ("993", "ترکمنستان", "🇹🇲"),
+    ("688", "تووالو", "🇹🇻"),
+    ("256", "اوگاندا", "🇺🇬"),
+    ("380", "اوکراین", "🇺🇦"),
+    ("971", "امارات", "🇦🇪"),
+    ("998", "ازبکستان", "🇺🇿"),
+    ("678", "وانواتو", "🇻🇺"),
+    ("379", "واتیکان", "🇻🇦"),
+    ("967", "یمن", "🇾🇪"),
+    ("260", "زامبیا", "🇿🇲"),
+    ("263", "زیمبابوه", "🇿🇼"),
+    # ─── ۲ رقمی ───
+    ("93",  "افغانستان", "🇦🇫"),
+    ("54",  "آرژانتین", "🇦🇷"),
+    ("61",  "استرالیا", "🇦🇺"),
+    ("43",  "اتریش", "🇦🇹"),
+    ("32",  "بلژیک", "🇧🇪"),
+    ("55",  "برزیل", "🇧🇷"),
+    ("95",  "میانمار", "🇲🇲"),
+    ("56",  "شیلی", "🇨🇱"),
+    ("86",  "چین", "🇨🇳"),
+    ("57",  "کلمبیا", "🇨🇴"),
+    ("243", "کنگو", "🇨🇩"),
+    ("45",  "دانمارک", "🇩🇰"),
+    ("20",  "مصر", "🇪🇬"),
+    ("33",  "فرانسه", "🇫🇷"),
+    ("49",  "آلمان", "🇩🇪"),
+    ("30",  "یونان", "🇬🇷"),
+    ("36",  "مجارستان", "🇭🇺"),
+    ("91",  "هند", "🇮🇳"),
+    ("62",  "اندونزی", "🇮🇩"),
+    ("39",  "ایتالیا", "🇮🇹"),
+    ("81",  "ژاپن", "🇯🇵"),
+    ("7",   "روسیه/قزاقستان", "🇷🇺"),
+    ("82",  "کره جنوبی", "🇰🇷"),
+    ("850", "کره شمالی", "🇰🇵"),
+    ("60",  "مالزی", "🇲🇾"),
+    ("52",  "مکزیک", "🇲🇽"),
+    ("31",  "هلند", "🇳🇱"),
+    ("64",  "نیوزلند", "🇳🇿"),
+    ("47",  "نروژ", "🇳🇴"),
+    ("92",  "پاکستان", "🇵🇰"),
+    ("63",  "فیلیپین", "🇵🇭"),
+    ("48",  "لهستان", "🇵🇱"),
+    ("351", "پرتغال", "🇵🇹"),
+    ("40",  "رومانی", "🇷🇴"),
+    ("966", "عربستان سعودی", "🇸🇦"),
+    ("65",  "سنگاپور", "🇸🇬"),
+    ("27",  "آفریقای جنوبی", "🇿🇦"),
+    ("34",  "اسپانیا", "🇪🇸"),
+    ("94",  "سریلانکا", "🇱🇰"),
+    ("46",  "سوئد", "🇸🇪"),
+    ("41",  "سوئیس", "🇨🇭"),
+    ("66",  "تایلند", "🇹🇭"),
+    ("90",  "ترکیه", "🇹🇷"),
+    ("44",  "انگلستان", "🇬🇧"),
+    ("1",   "آمریکا/کانادا", "🇺🇸"),
+    ("58",  "ونزوئلا", "🇻🇪"),
+    ("84",  "ویتنام", "🇻🇳"),
+]
+
+# ایندکس سریع‌تر: prefix → (country, flag)
+_PREFIX_INDEX: Dict[str, Tuple[str, str]] = {}
+for _pfx, _cname, _cflag in _COUNTRY_PREFIX_MAP:
+    _PREFIX_INDEX[_pfx] = (_cname, _cflag)
+
+
+def detect_country(phone: str) -> Tuple[str, str]:
+    """
+    از روی شماره بین‌المللی (با +) کشور رو تشخیص میده.
+    خروجی: (نام_کشور_فارسی, پرچم_اموجی)
+    اگه پیدا نشد: ("سایر", "🌐")
+    """
+    digits = re.sub(r"[^\d]", "", phone)
+    # از بلندترین prefix شروع کن
+    for length in (4, 3, 2, 1):
+        pfx = digits[:length]
+        if pfx in _PREFIX_INDEX:
+            return _PREFIX_INDEX[pfx]
+    return ("سایر", "🌐")
+
+
+def is_iran_number(phone: str) -> bool:
+    """آیا شماره ایرانی است (+98)؟"""
+    digits = re.sub(r"[^\d]", "", phone)
+    return digits.startswith("98")
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# SUPABASE WRAPPER
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 def _sb():
-    """از کلاینت Supabase موجود در models/database.py استفاده میکنه."""
     from models.database import _get_client
     return _get_client()
 
@@ -202,8 +425,34 @@ def _accept_terms(user_id: int):
 
 
 def _get_countries() -> List[Dict]:
+    """فقط کشورهایی که شماره موجود (فروخته‌نشده) دارند + قیمت تنظیم‌شده."""
     res = _sb().table("splus_country_prices").select("*").order("country").execute()
-    return res.data or []
+    countries = res.data or []
+    result = []
+    for c in countries:
+        avail = _sb().table("splus_virtual_numbers")\
+            .select("id", count="exact")\
+            .eq("country", c["country"]).eq("sold", False).execute()
+        cnt = avail.count if avail.count is not None else len(avail.data or [])
+        if cnt > 0:
+            c["available_count"] = cnt
+            result.append(c)
+    return result
+
+
+def _get_all_countries_with_count() -> List[Dict]:
+    """همه کشورها با تعداد شماره موجود (برای پنل ادمین)."""
+    res = _sb().table("splus_country_prices").select("*").order("country").execute()
+    countries = res.data or []
+    result = []
+    for c in countries:
+        avail = _sb().table("splus_virtual_numbers")\
+            .select("id", count="exact")\
+            .eq("country", c["country"]).eq("sold", False).execute()
+        cnt = avail.count if avail.count is not None else len(avail.data or [])
+        c["available_count"] = cnt
+        result.append(c)
+    return result
 
 
 def _get_price(country: str) -> Optional[int]:
@@ -350,6 +599,80 @@ def _sold_numbers() -> List[Dict]:
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# AUTO SYNC — شماره‌های accounts → splus_virtual_numbers
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+def _sync_numbers_from_accounts() -> Dict[str, int]:
+    """
+    شماره‌های جدول accounts رو میخونه و اگه:
+      - با +98 شروع نشن (ایران نباشن)
+      - هنوز در splus_virtual_numbers نباشن
+    اضافه‌شون میکنه.
+    خروجی: {country_name: added_count}
+    """
+    try:
+        from models.database import get_all_accounts
+    except ImportError:
+        log.error("sync: نمیتونم get_all_accounts رو ایمپورت کنم")
+        return {}
+
+    accounts = get_all_accounts()
+    if not accounts:
+        return {}
+
+    # شماره‌های موجود در splus_virtual_numbers رو بگیر
+    existing_res = _sb().table("splus_virtual_numbers").select("phone").execute()
+    existing_phones = {r["phone"] for r in (existing_res.data or [])}
+
+    added: Dict[str, int] = {}
+    for acc in accounts:
+        phone = acc.get("phone", "")
+        if not phone:
+            continue
+        # ایران رو رد کن
+        if is_iran_number(phone):
+            continue
+        # اگه قبلاً ثبت شده رد کن
+        if phone in existing_phones:
+            continue
+
+        country, flag = detect_country(phone)
+        try:
+            _sb().table("splus_virtual_numbers").insert(
+                {"country": country, "phone": phone}
+            ).execute()
+            existing_phones.add(phone)
+            added[country] = added.get(country, 0) + 1
+            # اگه قیمت برای این کشور نداریم، رکورد با قیمت 0 بساز
+            # (ادمین بعداً قیمت رو ست میکنه)
+            price_res = _sb().table("splus_country_prices")\
+                .select("country").eq("country", country).limit(1).execute()
+            if not price_res.data:
+                _sb().table("splus_country_prices").insert(
+                    {"country": country, "price": 0, "flag": flag}
+                ).execute()
+        except Exception as e:
+            log.debug("sync insert %s: %s", phone, e)
+
+    if added:
+        log.info("sync: %d شماره جدید اضافه شد — %s", sum(added.values()), added)
+    return added
+
+
+async def _auto_sync_loop():
+    """حلقه background که هر SYNC_INTERVAL_SEC شماره‌ها رو sync میکنه."""
+    await asyncio.sleep(10)  # چند ثانیه صبر کن تا ربات کامل بالا بیاد
+    while True:
+        try:
+            added = await asyncio.to_thread(_sync_numbers_from_accounts)
+            if added:
+                log.info("auto-sync: %s", added)
+        except Exception as e:
+            log.warning("auto-sync error: %s", e)
+        await asyncio.sleep(SYNC_INTERVAL_SEC)
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # HTTP CLIENT برای سروش‌پلاس
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -462,10 +785,7 @@ class SPlusClient:
                 data = await r.json(content_type=None)
                 if data.get("ok"):
                     return str(data["result"].get("message_id", ""))
-                log.warning(
-                    "splus sendMessage rejected (chat_id=%s, status=%s): %s",
-                    chat_id, r.status, data,
-                )
+                log.warning("splus sendMessage rejected (chat_id=%s): %s", chat_id, data)
         except Exception as e:
             log.warning("splus send error: %s", e)
         return None
@@ -481,50 +801,55 @@ class SPlusClient:
         except Exception:
             pass
 
-    async def forward_photo(self, to_chat_id: str, from_chat_id: str, file_id: str, caption: str = ""):
-        """فیش رو به ادمین فوروارد میکنه."""
-        sess = await self._sess()
-        try:
-            async with sess.post(
-                self._url("sendPhoto"),
-                json={"chat_id": to_chat_id, "photo": file_id, "caption": caption, "parse_mode": "Markdown"},
-            ) as r:
-                await r.read()
-        except Exception:
-            pass
-
     async def close(self):
         if self._session and not self._session.closed:
             await self._session.close()
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# TELEGRAM CODE READER  (از pool ربات ویو)
+# TELEGRAM CODE READER — با fix باگ race condition
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 def _normalize_phone(phone: str) -> str:
-    """فرمت شماره رو برای مچ‌کردن با فیلد phone جدول accounts یکسان میکنه."""
     p = re.sub(r"[^\d+]", "", phone or "")
     if p and not p.startswith("+"):
         p = "+" + p
     return p
 
 
-async def _read_tg_code(phone: str, timeout: int = CODE_WAIT_SEC) -> Optional[str]:
+async def _get_last_msg_id(phone: str) -> int:
     """
-    شماره‌ای که کاربر همین الان از سروش‌پلاس خریده، همون شماره‌ی تلگرامی
-    هم هست — یعنی توی جدول accounts ربات ویو، همین phone از قبل
-    session داره (چون ربات ویو از این شماره‌ها برای ویو/جوین استفاده میکنه).
+    آخرین ID پیام 777000 رو قبل از شروع خرید میگیره.
+    این برای جلوگیری از باگ race condition استفاده میشه.
+    """
+    phone_norm = _normalize_phone(phone)
+    try:
+        from core.engine import make_client
+        from models.database import get_session, get_account
 
-    پس اینجا:
-      ۱. session رو از جدول accounts (با همین phone) میخونیم
-      ۲. با Telethon به همون اکانت وصل میشیم
-      ۳. پیام‌های ربات «Verification Codes» (777000) رو پول میکنیم
-      ۴. تا timeout صبر میکنیم، اولین کد جدید رو برمیگردونیم
+        ss = await asyncio.to_thread(get_session, phone_norm)
+        if not ss:
+            return 0
+        client = make_client(ss, phone=phone_norm)
+        await asyncio.wait_for(client.connect(), timeout=10)
+        last_id = 0
+        async for msg in client.iter_messages(TG_VERIFICATION_BOT, limit=1):
+            last_id = msg.id
+        await client.disconnect()
+        return last_id
+    except Exception as e:
+        log.debug("_get_last_msg_id(%s): %s", phone, e)
+        return 0
 
-    این دقیقاً یعنی: کد سروش‌پلاس که برای +123456789 میاد،
-    از همون اکانت +123456789 در تلگرام (که ربات ویو بهش دسترسی داره)
-    خونده و برای کاربر ارسال میشه.
+
+async def _read_tg_code(
+    phone: str,
+    timeout: int = CODE_WAIT_SEC,
+    last_known_id: int = 0,
+) -> Optional[str]:
+    """
+    منتظر کد میمونه. last_known_id باید از _get_last_msg_id قبل
+    از تحویل شماره گرفته شده باشه تا race condition نداشته باشیم.
     """
     phone_norm = _normalize_phone(phone)
     try:
@@ -533,28 +858,28 @@ async def _read_tg_code(phone: str, timeout: int = CODE_WAIT_SEC) -> Optional[st
 
         acc = await asyncio.to_thread(get_account, phone_norm)
         if not acc:
-            log.warning("_read_tg_code: no account/session for phone=%s در جدول accounts", phone_norm)
+            log.warning("_read_tg_code: no account for %s", phone_norm)
             return None
 
         ss = await asyncio.to_thread(get_session, phone_norm)
         if not ss:
-            log.warning("_read_tg_code: session خالی برای %s", phone_norm)
+            log.warning("_read_tg_code: no session for %s", phone_norm)
             return None
 
         client = make_client(ss, phone=phone_norm)
         await asyncio.wait_for(client.connect(), timeout=15)
         if not await client.is_user_authorized():
             await client.disconnect()
-            log.warning("_read_tg_code: اکانت %s authorize نشده", phone_norm)
+            log.warning("_read_tg_code: %s unauthorized", phone_norm)
             return None
 
         deadline = time.monotonic() + timeout
         code_re  = re.compile(r"\b(\d{4,7})\b")
 
-        # آخرین پیام قبل از شروع انتظار (برای تشخیص پیام جدید بعد از خرید)
-        last_known_id = 0
-        async for msg in client.iter_messages(TG_VERIFICATION_BOT, limit=1):
-            last_known_id = msg.id
+        # اگه last_known_id نداریم، الان بگیر (fallback)
+        if last_known_id == 0:
+            async for msg in client.iter_messages(TG_VERIFICATION_BOT, limit=1):
+                last_known_id = msg.id
 
         while time.monotonic() < deadline:
             await asyncio.sleep(3)
@@ -569,7 +894,7 @@ async def _read_tg_code(phone: str, timeout: int = CODE_WAIT_SEC) -> Optional[st
         await client.disconnect()
         return None
     except Exception as e:
-        log.warning("_read_tg_code error (phone=%s): %s", phone_norm, e)
+        log.warning("_read_tg_code error (%s): %s", phone_norm, e)
         return None
 
 
@@ -579,12 +904,12 @@ async def _read_tg_code(phone: str, timeout: int = CODE_WAIT_SEC) -> Optional[st
 
 @dataclass
 class UserSession:
-    state:      str = "idle"          # idle | awaiting_receipt | awaiting_support_msg | awaiting_withdraw | awaiting_add_number | awaiting_add_country | awaiting_set_price | awaiting_card | owner_reply
+    state:      str = "idle"
     order_id:   Optional[int] = None
     number_id:  Optional[int] = None
     country:    Optional[str] = None
     thread_id:  Optional[int] = None
-    target_uid: Optional[int] = None  # برای owner_reply
+    target_uid: Optional[int] = None
     extra:      Dict          = field(default_factory=dict)
 
 _sessions: Dict[str, UserSession] = {}
@@ -603,9 +928,7 @@ def _reset(uid: str):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 def _inline(*rows: Tuple[str, str]) -> Dict:
-    """inline keyboard: هر row یه (text, callback_data)"""
     return {"inline_keyboard": [[{"text": t, "callback_data": d}] for t, d in rows]}
-
 
 def _inline_grid(buttons: List[Tuple[str, str]], cols: int = 2) -> Dict:
     rows = []
@@ -613,14 +936,12 @@ def _inline_grid(buttons: List[Tuple[str, str]], cols: int = 2) -> Dict:
         rows.append([{"text": t, "callback_data": d} for t, d in buttons[i:i+cols]])
     return {"inline_keyboard": rows}
 
-
 def _reply_kb(*labels: str) -> Dict:
     return {
         "keyboard":          [[{"text": l}] for l in labels],
         "resize_keyboard":   True,
         "one_time_keyboard": False,
     }
-
 
 MAIN_MENU_KB = _reply_kb(
     "🛍 خرید شماره مجازی",
@@ -635,20 +956,18 @@ OWNER_MENU_KB = _reply_kb(
     "🛒 خریدها",
     "💳 تنظیم کارت",
     "🌍 تنظیم قیمت کشورها",
-    "➕ افزودن شماره",
+    "🔄 Sync شماره‌ها از Accounts",
     "🔙 بازگشت به پنل کاربر",
 )
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# HANDLER ENGINE
+# BOT HANDLER
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 class SPlusBot:
     def __init__(self, client: SPlusClient):
         self.sp = client
-
-    # ── helpers ───────────────────────────────────────────
 
     async def _send(self, cid: str, text: str, kb=None, pm="Markdown"):
         return await self.sp.send(cid, text, kb, pm)
@@ -667,7 +986,6 @@ class SPlusBot:
         cid   = upd.chat_id
         sess  = _sess(uid)
 
-        # ensure user row exists
         await asyncio.to_thread(_upsert_user, uid_i, upd.first_name, upd.username)
 
         if upd.is_callback:
@@ -676,7 +994,6 @@ class SPlusBot:
 
         txt = upd.text.strip()
 
-        # ── state-driven handlers ──
         if sess.state == "awaiting_receipt":
             await self._receipt_text_handler(upd, sess)
             return
@@ -702,7 +1019,6 @@ class SPlusBot:
             await self._handle_owner_reply(upd, sess)
             return
 
-        # ── commands & menu buttons ──
         if txt in ("/start", "start"):
             await self._on_start(upd)
             return
@@ -725,8 +1041,6 @@ class SPlusBot:
         elif txt == "ℹ️ درباره شماره مجازی":
             await self._about(cid)
         else:
-            # پیام متنی کاربر که در حالت پشتیبانی نیست
-            # اگه thread باز داره، پیامش رو به ادمین بزن
             await self._auto_support_relay(upd)
 
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -819,7 +1133,7 @@ class SPlusBot:
             return
 
         if d.startswith("owner_set_price:"):
-            sess.state  = "awaiting_set_price"
+            sess.state   = "awaiting_set_price"
             sess.country = d.split(":", 1)[1]
             await self._send(cid, f"قیمت جدید برای *{sess.country}* (تومان) رو وارد کن:", pm="Markdown")
             return
@@ -834,6 +1148,10 @@ class SPlusBot:
             await self._send(cid, "✅ شماره حذف شد.")
             return
 
+        if d == "owner_sync_now":
+            await self._owner_sync_now(upd)
+            return
+
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     # PURCHASE FLOW
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -841,13 +1159,25 @@ class SPlusBot:
     async def _show_countries(self, cid: str):
         countries = await asyncio.to_thread(_get_countries)
         if not countries:
-            await self._send(cid, "⚠️ در حال حاضر هیچ کشوری موجود نیست.")
+            await self._send(
+                cid,
+                "⚠️ در حال حاضر هیچ شماره‌ای موجود نیست.\n"
+                "لطفاً بعداً مراجعه کنید یا با پشتیبانی تماس بگیرید."
+            )
             return
         buttons = [
-            (f"{c.get('flag','')} {c['country']} — {c['price']:,} تومان", f"country:{c['country']}")
+            (
+                f"{c.get('flag','')} {c['country']} "
+                f"({c.get('available_count',0)} شماره) — {c['price']:,} تومان",
+                f"country:{c['country']}"
+            )
             for c in countries
         ]
-        lines = "\n".join(f"• {c.get('flag','')} *{c['country']}*: {c['price']:,} تومان" for c in countries)
+        lines = "\n".join(
+            f"• {c.get('flag','')} *{c['country']}*: {c['price']:,} تومان "
+            f"({c.get('available_count',0)} موجود)"
+            for c in countries
+        )
         await self._send(
             cid,
             f"🌍 *انتخاب کشور*\n\n{lines}\n\nروی کشور مورد نظر کلیک کن:",
@@ -885,7 +1215,6 @@ class SPlusBot:
 
         card_num  = _setting("splus_card_number")
         card_name = _setting("splus_card_owner")
-        terms_q   = f"> {TERMS_FA[:200]}...\n"
 
         kb_btns = [("💳 پرداخت کارت‌به‌کارت", "pay_card")]
         if balance >= price:
@@ -904,10 +1233,10 @@ class SPlusBot:
         )
 
     async def _pay_with_wallet(self, upd: SPUpdate, sess: UserSession):
-        uid_i  = int(upd.user_id)
-        num    = await asyncio.to_thread(_get_number, sess.number_id)
+        uid_i   = int(upd.user_id)
+        num     = await asyncio.to_thread(_get_number, sess.number_id)
         country = sess.country or (num["country"] if num else "")
-        price  = await asyncio.to_thread(_get_price, country) or 0
+        price   = await asyncio.to_thread(_get_price, country) or 0
 
         ok = await asyncio.to_thread(
             _wallet_deduct, uid_i, price, f"خرید شماره {num['phone'] if num else ''}"
@@ -921,7 +1250,6 @@ class SPlusBot:
         )
         await asyncio.to_thread(_update_order, order_id, status="confirmed")
         await asyncio.to_thread(_mark_sold, sess.number_id, uid_i)
-
         await self._deliver_number(upd.chat_id, upd.user_id, num, order_id, sess)
 
     async def _ask_for_receipt(self, upd: SPUpdate, sess: UserSession):
@@ -940,12 +1268,8 @@ class SPlusBot:
         )
 
     async def _receipt_text_handler(self, upd: SPUpdate, sess: UserSession):
-        """
-        کاربر فیش رو میفرسته — چون سروش‌پلاس ممکنه photo support نداشته باشه،
-        متن فیش یا فایل رو قبول میکنیم.
-        """
-        cid = upd.chat_id
-        txt = upd.text.strip()
+        cid   = upd.chat_id
+        txt   = upd.text.strip()
         order = await asyncio.to_thread(_get_order, sess.order_id)
         if not order:
             _reset(upd.user_id)
@@ -953,7 +1277,6 @@ class SPlusBot:
 
         await asyncio.to_thread(_update_order, sess.order_id, status="pending_confirm", receipt_file_id=txt[:500])
 
-        # اطلاع‌رسانی به همه ادمین‌ها
         num = await asyncio.to_thread(_get_number, order["number_id"])
         for admin_id in SUPPORT_IDS:
             kb = _inline_grid([
@@ -986,11 +1309,6 @@ class SPlusBot:
         await asyncio.to_thread(_mark_sold, order["number_id"], order["user_id"])
 
         num = await asyncio.to_thread(_get_number, order["number_id"])
-        fake_upd = SPUpdate(
-            update_id=0, chat_id=str(order["user_id"]), user_id=str(order["user_id"]),
-            first_name="", username="", text="", callback_data="", callback_id="",
-            message_id="", is_callback=False,
-        )
         fake_sess = UserSession(number_id=order["number_id"], country=num["country"] if num else "")
         await self._deliver_number(str(order["user_id"]), str(order["user_id"]), num, order_id, fake_sess)
         await self._send(upd.chat_id, f"✅ سفارش #{order_id} تأیید و تحویل داده شد.")
@@ -1010,29 +1328,39 @@ class SPlusBot:
         )
 
     async def _deliver_number(self, cid: str, uid: str, num: Optional[Dict], order_id: int, sess: UserSession):
-        """شماره رو تحویل میده و منتظر کد میمونه."""
+        """
+        شماره رو تحویل میده.
+        FIX: last_known_id رو قبل از نمایش شماره میگیره تا race condition نداشته باشیم.
+        """
         phone = num["phone"] if num else "—"
         await asyncio.to_thread(_update_order, order_id, status="delivered")
+
+        # ✅ FIX: قبل از نمایش شماره، آخرین ID رو بگیر
+        last_id = await _get_last_msg_id(phone)
+        sess.extra["last_known_id"] = last_id
 
         await self.sp.send(
             cid,
             f"🎉 *شماره شما آماده است!*\n\n"
             f"📱 شماره: `{phone}`\n"
             f"_(برای کپی روش کلیک کن)_\n\n"
-            f"⏳ در حال دریافت کد ورود... ({CODE_WAIT_SEC} ثانیه صبر کن)",
+            f"⏳ بعد از وارد کردن شماره در سروش‌پلاس، دکمه زیر رو بزن:",
             _inline(("▶️ مرحله بعد — وارد کردن کد", "next_step")),
         )
         sess.number_id = num["id"] if num else None
-        _sessions[uid]  = sess
+        _sessions[uid] = sess
         _sessions[uid].state = "code_wait"
 
     async def _start_code_wait(self, upd: SPUpdate, sess: UserSession):
-        cid = upd.chat_id
-        num = await asyncio.to_thread(_get_number, sess.number_id) if sess.number_id else None
+        cid   = upd.chat_id
+        num   = await asyncio.to_thread(_get_number, sess.number_id) if sess.number_id else None
         phone = num["phone"] if num else ""
 
-        await self._send(cid, f"⏳ منتظر کد برای شماره `{phone}` هستیم...")
-        code = await _read_tg_code(phone, CODE_WAIT_SEC)
+        # ✅ FIX: last_known_id از قبل ذخیره شده — race condition نداریم
+        last_id = sess.extra.get("last_known_id", 0)
+
+        await self._send(cid, f"⏳ منتظر کد برای شماره `{phone}` هستیم...\n_(حداکثر {CODE_WAIT_SEC} ثانیه)_")
+        code = await _read_tg_code(phone, CODE_WAIT_SEC, last_known_id=last_id)
 
         if code:
             await self.sp.send(
@@ -1084,12 +1412,11 @@ class SPlusBot:
         )
 
     async def _wallet_charge_step(self, upd: SPUpdate, sess: UserSession, amount: int):
-        """شارژ کیف پول — کارت‌به‌کارت."""
         card_num  = _setting("splus_card_number")
         card_name = _setting("splus_card_owner")
         sess.state    = "awaiting_receipt"
         sess.extra    = {"wallet_charge": amount}
-        sess.order_id = None  # مشخص میکنه شارژ کیف‌پول هست نه خرید شماره
+        sess.order_id = None
 
         await self._send(
             upd.chat_id,
@@ -1113,7 +1440,6 @@ class SPlusBot:
         if amount > bal:
             await self._send(upd.chat_id, f"❌ موجودی کافی نیست. موجودی: {bal:,} تومان")
             return
-        # درخواست برداشت به ادمین
         for admin_id in SUPPORT_IDS:
             kb = _inline((f"✅ تأیید برداشت — {int(upd.user_id)}", f"reply_user:{upd.user_id}"))
             await self.sp.send(
@@ -1133,8 +1459,8 @@ class SPlusBot:
 
     async def _start_support(self, upd: SPUpdate):
         sess = _sess(upd.user_id)
-        sess.state    = "awaiting_support_msg"
-        thread_id     = await asyncio.to_thread(_open_support_thread, int(upd.user_id))
+        sess.state     = "awaiting_support_msg"
+        thread_id      = await asyncio.to_thread(_open_support_thread, int(upd.user_id))
         sess.thread_id = thread_id
         await self._send(upd.chat_id, "📞 پشتیبانی آماده است. پیامت رو بفرست:")
 
@@ -1153,9 +1479,7 @@ class SPlusBot:
         await self._send(upd.chat_id, "✅ پیام ارسال شد. منتظر پاسخ باش.")
 
     async def _auto_support_relay(self, upd: SPUpdate):
-        """اگه کاربر پیام متنی بدون state بفرسته، اگه thread باز داره relay میکنه."""
-        # فقط وقتی thread باز وجود داشته باشه
-        pass
+        pass  # در آینده میشه relay کرد
 
     async def _admin_start_reply(self, upd: SPUpdate, sess: UserSession, target_uid: int):
         if int(upd.user_id) not in SUPPORT_IDS:
@@ -1198,7 +1522,7 @@ class SPlusBot:
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
     async def _owner_text(self, upd: SPUpdate, txt: str) -> bool:
-        cid = upd.chat_id
+        cid  = upd.chat_id
         sess = _sess(upd.user_id)
 
         if txt == "👥 کاربران":
@@ -1238,37 +1562,62 @@ class SPlusBot:
             await self._owner_countries_panel(cid)
             return True
 
-        if txt == "➕ افزودن شماره":
-            countries = await asyncio.to_thread(_get_countries)
-            if not countries:
-                await self._send(cid, "⚠️ اول کشوری اضافه کن.")
-                return True
-            sess.state = "awaiting_add_country"
-            names = "\n".join(f"• {c['country']}" for c in countries)
-            await self._send(cid, f"کشور رو بنویس (از لیست):\n{names}")
+        if txt == "🔄 Sync شماره‌ها از Accounts":
+            await self._owner_sync_now(upd)
             return True
 
         return False
 
+    async def _owner_sync_now(self, upd: SPUpdate):
+        """دستی sync میکنه و نتیجه رو نشون میده."""
+        cid = upd.chat_id
+        await self._send(cid, "🔄 در حال sync شماره‌ها از جدول accounts...")
+        try:
+            added = await asyncio.to_thread(_sync_numbers_from_accounts)
+            if added:
+                lines = "\n".join(
+                    f"• {flag_for(c)} *{c}*: {n} شماره جدید"
+                    for c, n in sorted(added.items(), key=lambda x: -x[1])
+                )
+                total = sum(added.values())
+                await self._send(
+                    cid,
+                    f"✅ *Sync کامل شد*\n\n"
+                    f"جمع شماره‌های جدید: *{total}*\n\n"
+                    f"{lines}\n\n"
+                    f"⚠️ کشورهایی که قیمت ندارند با 0 تومان اضافه شدند.\n"
+                    f"از «🌍 تنظیم قیمت کشورها» قیمت‌گذاری کن.",
+                )
+            else:
+                await self._send(cid, "✅ Sync کامل شد — شماره جدیدی برای اضافه کردن نبود.")
+        except Exception as e:
+            await self._send(cid, f"❌ خطا در sync:\n`{str(e)[:200]}`")
+
     async def _owner_countries_panel(self, cid: str):
-        countries = await asyncio.to_thread(_get_countries)
+        countries = await asyncio.to_thread(_get_all_countries_with_count)
         if not countries:
-            # پنل اضافه کردن کشور جدید
-            _sess_obj = _sessions.get(cid.replace("-", "")) or UserSession()
-            _sess_obj.state = "awaiting_add_country"
-            _sessions[cid]  = _sess_obj
-            await self._send(cid, "🌍 هنوز کشوری نیست.\nنام کشور جدید رو بنویس (مثلاً: روسیه):")
+            await self._send(
+                cid,
+                "🌍 هنوز کشوری نیست.\n\n"
+                "از دکمه *🔄 Sync شماره‌ها از Accounts* استفاده کن تا "
+                "شماره‌ها خودکار وارد بشن.",
+            )
             return
 
-        lines = "\n".join(f"• {c.get('flag','')} {c['country']}: {c['price']:,} تومان" for c in countries)
-        btns  = []
+        lines = "\n".join(
+            f"• {c.get('flag','')} *{c['country']}*: "
+            f"{c['price']:,} تومان ({c.get('available_count',0)} موجود)"
+            for c in countries
+        )
+        btns = []
         for c in countries:
-            btns.append((f"✏️ {c['country']}", f"owner_set_price:{c['country']}"))
+            btns.append((f"✏️ {c['country']} ({c['price']:,}ت)", f"owner_set_price:{c['country']}"))
             btns.append((f"🗑 حذف {c['country']}", f"owner_del_country:{c['country']}"))
-        btns.append(("➕ کشور جدید", "owner_set_price:__new__"))
+
         await self._send(
             cid,
-            f"🌍 *قیمت‌گذاری کشورها*\n\n{lines}",
+            f"🌍 *قیمت‌گذاری کشورها*\n\n{lines}\n\n"
+            f"_(کشورها خودکار از Accounts sync میشن)_",
             _inline_grid(btns, cols=2),
         )
 
@@ -1298,7 +1647,6 @@ class SPlusBot:
     async def _handle_add_number_input(self, upd: SPUpdate, sess: UserSession):
         mode = sess.extra.get("mode", "")
         if mode == "country_then_number":
-            # اول قیمت
             txt = upd.text.strip().replace(",", "")
             if not txt.isdigit():
                 await self._send(upd.chat_id, "❌ مبلغ نامعتبر.")
@@ -1307,7 +1655,6 @@ class SPlusBot:
             sess.extra["mode"] = "number_input"
             await self._send(upd.chat_id, f"✅ قیمت ثبت شد.\nحالا شماره‌ها رو بفرست (هر خط یه شماره):")
         else:
-            # شماره‌ها
             phones = [l.strip() for l in upd.text.splitlines() if l.strip()]
             for ph in phones:
                 await asyncio.to_thread(_add_number, sess.country, ph)
@@ -1324,13 +1671,34 @@ class SPlusBot:
         if not txt.isdigit():
             await self._send(upd.chat_id, "❌ مبلغ نامعتبر.")
             return
-        await asyncio.to_thread(_set_price, sess.country, int(txt))
+        # پرچم کشور رو از قبل بگیر
+        res = _sb().table("splus_country_prices").select("flag").eq("country", sess.country).limit(1).execute()
+        flag = res.data[0]["flag"] if res.data else ""
+        await asyncio.to_thread(_set_price, sess.country, int(txt), flag)
         _reset(upd.user_id)
         await self._send(upd.chat_id, f"✅ قیمت {sess.country} به {int(txt):,} تومان تنظیم شد.")
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# ENTRY POINT — اجرا از main.py
+# HELPERS
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+def flag_for(country: str) -> str:
+    """پرچم یه کشور رو از دیتابیس یا پیش‌شماره‌ها برمیگردونه."""
+    try:
+        res = _sb().table("splus_country_prices").select("flag").eq("country", country).limit(1).execute()
+        if res.data and res.data[0].get("flag"):
+            return res.data[0]["flag"]
+    except Exception:
+        pass
+    for _, cname, cflag in _COUNTRY_PREFIX_MAP:
+        if cname == country:
+            return cflag
+    return "🌐"
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# ENTRY POINT
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 async def start_splus_bot():
@@ -1339,8 +1707,20 @@ async def start_splus_bot():
         return
 
     log.info("🟢 SroushPlus sales bot starting...")
-    client = SPlusClient()
-    bot    = SPlusBot(client)
+
+    # اولین sync رو بلافاصله اجرا کن
+    try:
+        added = await asyncio.to_thread(_sync_numbers_from_accounts)
+        if added:
+            log.info("startup sync: %s", added)
+    except Exception as e:
+        log.warning("startup sync error: %s", e)
+
+    # background sync loop رو راه بنداز
+    asyncio.ensure_future(_auto_sync_loop())
+
+    client  = SPlusClient()
+    bot     = SPlusBot(client)
     backoff = 1.0
 
     while True:
@@ -1363,19 +1743,11 @@ async def start_splus_bot():
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# INTEGRATION PATCH برای main.py ربات ویو
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#
-# توی viwe-main/main.py داخل تابع on_startup() این دوتا خط رو اضافه کن:
-#
+# INTEGRATION: در main.py اضافه کن:
 #   from splus_sales_bot import start_splus_bot
 #   spawn(start_splus_bot())
-#
-# همین. هر دو ربات روی یه event loop و یه Supabase instance اجرا میشن.
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-
 if __name__ == "__main__":
-    # تست مستقل بدون main.py
     logging.basicConfig(level=logging.INFO)
     asyncio.run(start_splus_bot())
