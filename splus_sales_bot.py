@@ -380,7 +380,7 @@ class SPlusClient:
         return self._session
 
     def _url(self, method: str) -> str:
-        return f"{SPLUS_API_BASE}/{SPLUS_BOT_TOKEN}/{method}"
+        return f"{SPLUS_API_BASE}{SPLUS_BOT_TOKEN}/{method}"
 
     async def get_updates(self) -> List[SPUpdate]:
         sess = await self._sess()
