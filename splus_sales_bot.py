@@ -602,25 +602,48 @@ def _sold_numbers() -> List[Dict]:
 # AUTO SYNC — شماره‌های accounts → splus_virtual_numbers
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-def _sync_numbers_from_accounts() -> Dict[str, int]:
+def _sync_numbers_from_accounts() -> Dict[str, Any]:
     """
     شماره‌های جدول accounts رو میخونه و اگه:
       - با +98 شروع نشن (ایران نباشن)
       - هنوز در splus_virtual_numbers نباشن
     اضافه‌شون میکنه.
-    خروجی: {country_name: added_count}
+
+    ⚠️ این تابع هیچ اتصالی به تلگرام (Telethon) برقرار نمیکنه —
+    فقط یه select/insert ساده روی جدول accounts و splus_virtual_numbers
+    توی Supabase انجام میده. اتصال واقعی به اکانت تلگرامی فقط توی
+    _read_tg_code / _get_last_msg_id اتفاق میفته (موقع دریافت کد).
+
+    خروجی یه گزارش کامل میده تا مشخص بشه دقیقاً چی شد:
+      {
+        "total_accounts":   تعداد کل ردیف‌های accounts با session,
+        "no_phone":         تعداد ردیف‌هایی که phone خالی داشتن,
+        "iran_filtered":    تعداد شماره‌های +98 که رد شدن,
+        "already_existed":  تعداد شماره‌هایی که قبلاً در splus بودن,
+        "added":            {country: count} شماره‌های تازه اضافه‌شده,
+        "added_total":      مجموع شماره‌های تازه اضافه‌شده,
+      }
     """
+    report: Dict[str, Any] = {
+        "total_accounts":  0,
+        "no_phone":        0,
+        "iran_filtered":   0,
+        "already_existed": 0,
+        "added":           {},
+        "added_total":     0,
+    }
+
     try:
         from models.database import get_all_accounts
     except ImportError:
         log.error("sync: نمیتونم get_all_accounts رو ایمپورت کنم")
-        return {}
+        return report
 
     accounts = get_all_accounts()
+    report["total_accounts"] = len(accounts)
     if not accounts:
-        return {}
+        return report
 
-    # شماره‌های موجود در splus_virtual_numbers رو بگیر
     existing_res = _sb().table("splus_virtual_numbers").select("phone").execute()
     existing_phones = {r["phone"] for r in (existing_res.data or [])}
 
@@ -628,12 +651,13 @@ def _sync_numbers_from_accounts() -> Dict[str, int]:
     for acc in accounts:
         phone = acc.get("phone", "")
         if not phone:
+            report["no_phone"] += 1
             continue
-        # ایران رو رد کن
         if is_iran_number(phone):
+            report["iran_filtered"] += 1
             continue
-        # اگه قبلاً ثبت شده رد کن
         if phone in existing_phones:
+            report["already_existed"] += 1
             continue
 
         country, flag = detect_country(phone)
@@ -643,8 +667,6 @@ def _sync_numbers_from_accounts() -> Dict[str, int]:
             ).execute()
             existing_phones.add(phone)
             added[country] = added.get(country, 0) + 1
-            # اگه قیمت برای این کشور نداریم، رکورد با قیمت 0 بساز
-            # (ادمین بعداً قیمت رو ست میکنه)
             price_res = _sb().table("splus_country_prices")\
                 .select("country").eq("country", country).limit(1).execute()
             if not price_res.data:
@@ -654,9 +676,12 @@ def _sync_numbers_from_accounts() -> Dict[str, int]:
         except Exception as e:
             log.debug("sync insert %s: %s", phone, e)
 
+    report["added"] = added
+    report["added_total"] = sum(added.values())
+
     if added:
-        log.info("sync: %d شماره جدید اضافه شد — %s", sum(added.values()), added)
-    return added
+        log.info("sync: %d شماره جدید اضافه شد — %s", report["added_total"], added)
+    return report
 
 
 async def _auto_sync_loop():
@@ -664,9 +689,9 @@ async def _auto_sync_loop():
     await asyncio.sleep(10)  # چند ثانیه صبر کن تا ربات کامل بالا بیاد
     while True:
         try:
-            added = await asyncio.to_thread(_sync_numbers_from_accounts)
-            if added:
-                log.info("auto-sync: %s", added)
+            report = await asyncio.to_thread(_sync_numbers_from_accounts)
+            if report.get("added_total"):
+                log.info("auto-sync: %s", report["added"])
         except Exception as e:
             log.warning("auto-sync error: %s", e)
         await asyncio.sleep(SYNC_INTERVAL_SEC)
@@ -1569,29 +1594,60 @@ class SPlusBot:
         return False
 
     async def _owner_sync_now(self, upd: SPUpdate):
-        """دستی sync میکنه و نتیجه رو نشون میده."""
+        """دستی sync میکنه و گزارش کامل (تشخیصی) نشون میده."""
         cid = upd.chat_id
         await self._send(cid, "🔄 در حال sync شماره‌ها از جدول accounts...")
         try:
-            added = await asyncio.to_thread(_sync_numbers_from_accounts)
+            r = await asyncio.to_thread(_sync_numbers_from_accounts)
+
+            added       = r.get("added", {})
+            added_total = r.get("added_total", 0)
+            total_acc   = r.get("total_accounts", 0)
+            iran_n      = r.get("iran_filtered", 0)
+            exist_n     = r.get("already_existed", 0)
+            nophone_n   = r.get("no_phone", 0)
+
+            report_lines = (
+                f"📊 *گزارش Sync*\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                f"🗂 کل اکانت‌های دارای session در `accounts`: *{total_acc}*\n"
+                f"🇮🇷 فیلتر شده (شماره +98 ایران): *{iran_n}*\n"
+                f"♻️ قبلاً در لیست سروش‌پلاس بودن: *{exist_n}*\n"
+            )
+            if nophone_n:
+                report_lines += f"⚠️ بدون شماره (نامعتبر): *{nophone_n}*\n"
+            report_lines += f"🆕 تازه اضافه‌شده: *{added_total}*\n"
+
             if added:
                 lines = "\n".join(
                     f"• {flag_for(c)} *{c}*: {n} شماره جدید"
                     for c, n in sorted(added.items(), key=lambda x: -x[1])
                 )
-                total = sum(added.values())
-                await self._send(
-                    cid,
-                    f"✅ *Sync کامل شد*\n\n"
-                    f"جمع شماره‌های جدید: *{total}*\n\n"
-                    f"{lines}\n\n"
+                report_lines += (
+                    f"\n{lines}\n\n"
                     f"⚠️ کشورهایی که قیمت ندارند با 0 تومان اضافه شدند.\n"
-                    f"از «🌍 تنظیم قیمت کشورها» قیمت‌گذاری کن.",
+                    f"از «🌍 تنظیم قیمت کشورها» قیمت‌گذاری کن."
+                )
+            elif total_acc > 0 and iran_n == total_acc:
+                report_lines += (
+                    f"\n\nℹ️ همه‌ی {total_acc} اکانت موجود در دیتابیس ویو، "
+                    f"شماره‌ی ایرانی (+98) دارن و طبق تنظیمات فعلی از فروشگاه "
+                    f"حذف میشن.\n\n"
+                    f"اگه میخوای شماره‌های ایرانی هم وارد فروشگاه بشن، بهم بگو "
+                    f"تا فیلتر ایران رو برات غیرفعال کنم."
+                )
+            elif total_acc == 0:
+                report_lines += (
+                    f"\n\n⚠️ هیچ اکانتی با session معتبر در جدول accounts پیدا نشد. "
+                    f"مطمئن شو ربات ویو به همون دیتابیس (Supabase) وصله که این ربات هم بهش وصله."
                 )
             else:
-                await self._send(cid, "✅ Sync کامل شد — شماره جدیدی برای اضافه کردن نبود.")
+                report_lines += "\n\n✅ همه چیز از قبل sync شده بود."
+
+            await self._send(cid, report_lines)
         except Exception as e:
-            await self._send(cid, f"❌ خطا در sync:\n`{str(e)[:200]}`")
+            log.exception("owner_sync_now error")
+            await self._send(cid, f"❌ خطا در sync:\n`{str(e)[:300]}`")
 
     async def _owner_countries_panel(self, cid: str):
         countries = await asyncio.to_thread(_get_all_countries_with_count)
@@ -1710,9 +1766,16 @@ async def start_splus_bot():
 
     # اولین sync رو بلافاصله اجرا کن
     try:
-        added = await asyncio.to_thread(_sync_numbers_from_accounts)
-        if added:
-            log.info("startup sync: %s", added)
+        startup_report = await asyncio.to_thread(_sync_numbers_from_accounts)
+        if startup_report.get("added_total"):
+            log.info("startup sync: %s", startup_report["added"])
+        else:
+            log.info(
+                "startup sync: no new numbers (total=%s, iran_filtered=%s, already=%s)",
+                startup_report.get("total_accounts"),
+                startup_report.get("iran_filtered"),
+                startup_report.get("already_existed"),
+            )
     except Exception as e:
         log.warning("startup sync error: %s", e)
 
