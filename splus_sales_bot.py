@@ -462,6 +462,10 @@ class SPlusClient:
                 data = await r.json(content_type=None)
                 if data.get("ok"):
                     return str(data["result"].get("message_id", ""))
+                log.warning(
+                    "splus sendMessage rejected (chat_id=%s, status=%s): %s",
+                    chat_id, r.status, data,
+                )
         except Exception as e:
             log.warning("splus send error: %s", e)
         return None
