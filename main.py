@@ -271,6 +271,10 @@ async def on_startup():
     spawn(boot_pool_and_listener())
     spawn(_boot_fixed_channel_listener())
 
+    # ━━ ربات فروش شماره مجازی سروش‌پلاس ━━
+    from splus_sales_bot import start_splus_bot
+    spawn(start_splus_bot())
+
 
 async def on_shutdown():
     log.info("🛑 خاموش کردن...")

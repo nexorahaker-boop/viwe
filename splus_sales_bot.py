@@ -1,0 +1,1377 @@
+"""
+splus_sales_bot.py — ربات فروش شماره مجازی برای سروش‌پلاس
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+ادغام با viwe/main.py:
+  در انتهای on_startup() اضافه کن:
+      from splus_sales_bot import start_splus_bot
+      spawn(start_splus_bot())
+
+متغیرهای .env جدید که باید اضافه کنی:
+  SPLUS_BOT_TOKEN=<توکن ربات سروش‌پلاس>
+  SPLUS_OWNER_ID=64621354
+  SPLUS_SUPPORT_IDS=64621354        # آیدی‌های عددی ادمین‌ها با کاما
+  SPLUS_API_BASE=https://api.splus.ir/bot
+
+جداول Supabase جدید (splus_supabase_schema.sql):
+  splus_users, splus_virtual_numbers, splus_orders,
+  splus_country_prices, splus_support_threads, splus_wallet_txns
+
+نحوه دریافت کد — مهم‌ترین بخش منطق:
+  هر شماره‌ای که توی splus_virtual_numbers ثبت میکنی (مثلاً +123456789)
+  باید دقیقاً همون شماره‌ای باشه که توی جدول accounts ربات ویو هم
+  هست و session معتبر (authorize‌شده) داره — چون همین شماره‌هاست که
+  قبلاً برای ویو/جوین استفاده میشدن.
+
+  وقتی کاربر این شماره رو از سروش‌پلاس میخره:
+    ۱. ربات با Telethon (از همون session ذخیره‌شده) به اکانت +123456789 وصل میشه
+    ۲. پیام‌های ربات «Verification Codes» (777000) رو در چت همون اکانت پول میکنه
+    ۳. چون سروش‌پلاس کد رو دقیقاً به همین شماره (+123456789) پیامک/تلگرام میکنه،
+       کد همونجا میاد
+    ۴. ربات کد رو میخونه و مستقیم به کاربر در چت سروش‌پلاس تحویل میده
+
+  پس هیچ اکانت ثابت جداگانه‌ای لازم نیست — هر شماره فروخته‌شده
+  خودش منبع کد خودشه.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Tuple
+
+import aiohttp
+
+log = logging.getLogger("splus_sales")
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# CONFIG
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+SPLUS_BOT_TOKEN = os.getenv("SPLUS_BOT_TOKEN", "")
+SPLUS_API_BASE  = os.getenv("SPLUS_API_BASE", "https://api.splus.ir/bot").rstrip("/")
+OWNER_ID        = int(os.getenv("SPLUS_OWNER_ID", "64621354"))
+SUPPORT_IDS: List[int] = [
+    int(x.strip()) for x in os.getenv("SPLUS_SUPPORT_IDS", str(OWNER_ID)).split(",")
+    if x.strip().isdigit()
+]
+# آیدی چت ربات Verification Codes تلگرام (پیش‌فرض آیدی ربات رسمی تلگرام)
+TG_VERIFICATION_BOT   = os.getenv("TG_VERIFICATION_BOT", "777000")
+
+# ⚠️ نکته مهم:
+# دیگه نیازی به TG_CODE_ACCOUNT_PHONE نیست. شماره‌ای که در splus_virtual_numbers
+# ثبت میکنی (مثلاً +123456789) باید دقیقاً همون phone در جدول accounts ربات ویو
+# باشه و session معتبر (authorize‌شده) داشته باشه. کد از همون اکانت خونده میشه.
+
+CODE_WAIT_SEC   = 90   # سقف انتظار برای کد
+WALLET_MAX      = 2_000_000
+WALLET_WITHDRAW_MIN = 50_000
+
+TERMS_FA = """
+📋 **قوانین فروشگاه**
+
+**۱. شرایط عمومی خرید**
+▪️ تمامی شماره‌ها از نوع مجازی خارجی و دائمی هستند.
+▪️ هر شماره اختصاصی به یک مشتری فروخته می‌شود.
+
+**۲. نحوه تحویل**
+▪️ پس از تأیید پرداخت، شماره و کد فعال‌سازی در اختیار شما قرار می‌گیرد.
+▪️ کد ورود تنها یک‌بار ارسال می‌شود — از دست دادن آن قابل بازیابی نیست.
+
+**۳. شرایط تعویض و بازگشت وجه**
+▪️ در صورت نقص شماره یا کد، درخواست بررسی از طریق پشتیبانی ثبت کنید.
+▪️ پس از استفاده موفق، امکان بازگشت وجه صرفاً به دلیل تغییر نظر وجود ندارد.
+
+**۴. مسئولیت خریدار**
+▪️ استفاده از شماره برای هرگونه فعالیت غیرقانونی ممنوع است.
+▪️ حفظ اطلاعات حساب بر عهده خریدار است.
+
+**۵. کیف پول**
+▪️ سقف شارژ کیف پول ۲٬۰۰۰٬۰۰۰ تومان.
+▪️ حداقل برداشت ۵۰٬۰۰۰ تومان.
+
+با ثبت سفارش، شرایط فوق را پذیرفته‌اید. ❤️
+"""
+
+SUPABASE_SQL = """
+-- ━━━━━━━━━━━━━━━━ SUPABASE DDL ━━━━━━━━━━━━━━━━
+-- این SQL رو در Supabase SQL Editor اجرا کن
+
+create table if not exists splus_users (
+  user_id       bigint primary key,
+  first_name    text,
+  username      text,
+  accepted_terms bool default false,
+  wallet        bigint default 0,
+  created_at    timestamptz default now()
+);
+
+create table if not exists splus_country_prices (
+  country       text primary key,   -- e.g. "ایران", "روسیه"
+  price         bigint not null,     -- تومان
+  flag          text default ''
+);
+
+create table if not exists splus_virtual_numbers (
+  id            bigserial primary key,
+  country       text not null,
+  phone         text not null unique,
+  sold          bool default false,
+  sold_to       bigint,
+  sold_at       timestamptz
+);
+
+create table if not exists splus_orders (
+  id            bigserial primary key,
+  user_id       bigint not null,
+  number_id     bigint not null,
+  phone         text not null,
+  amount        bigint not null,
+  status        text default 'pending_payment',
+  -- pending_payment | pending_confirm | confirmed | delivered | cancelled
+  receipt_file_id text,
+  created_at    timestamptz default now(),
+  confirmed_at  timestamptz
+);
+
+create table if not exists splus_support_threads (
+  id            bigserial primary key,
+  user_id       bigint not null,
+  admin_id      bigint,
+  last_msg_from text,   -- 'user' | 'admin'
+  open          bool default true,
+  created_at    timestamptz default now()
+);
+
+create table if not exists splus_wallet_txns (
+  id            bigserial primary key,
+  user_id       bigint not null,
+  amount        bigint not null,  -- مثبت = شارژ، منفی = برداشت/خرید
+  note          text,
+  created_at    timestamptz default now()
+);
+
+-- ━━━━━━━━━━━━━━━━ SETTINGS in existing settings table ━━━━━━━━━━━━━━━━
+-- card_number و card_owner برای تنظیم از پنل مالک
+insert into settings(key,value) values
+  ('splus_card_number',''),
+  ('splus_card_owner','')
+on conflict(key) do nothing;
+"""
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# SUPABASE WRAPPER (reuses viwe's existing client)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+def _sb():
+    """از کلاینت Supabase موجود در models/database.py استفاده میکنه."""
+    from models.database import _get_client
+    return _get_client()
+
+
+def _setting(key: str, default: str = "") -> str:
+    from models.database import get_setting
+    return get_setting(key, default) or default
+
+
+def _set_setting(key: str, value: str):
+    from models.database import set_setting
+    set_setting(key, value)
+
+
+def _get_user(user_id: int) -> Optional[Dict]:
+    res = _sb().table("splus_users").select("*").eq("user_id", user_id).limit(1).execute()
+    return res.data[0] if res.data else None
+
+
+def _upsert_user(user_id: int, first_name: str = "", username: str = ""):
+    _sb().table("splus_users").upsert(
+        {"user_id": user_id, "first_name": first_name, "username": username},
+        ignore_duplicates=True,
+    ).execute()
+
+
+def _accept_terms(user_id: int):
+    _sb().table("splus_users").update({"accepted_terms": True}).eq("user_id", user_id).execute()
+
+
+def _get_countries() -> List[Dict]:
+    res = _sb().table("splus_country_prices").select("*").order("country").execute()
+    return res.data or []
+
+
+def _get_price(country: str) -> Optional[int]:
+    res = _sb().table("splus_country_prices").select("price").eq("country", country).limit(1).execute()
+    return res.data[0]["price"] if res.data else None
+
+
+def _set_price(country: str, price: int, flag: str = ""):
+    _sb().table("splus_country_prices").upsert(
+        {"country": country, "price": price, "flag": flag}
+    ).execute()
+
+
+def _delete_country(country: str):
+    _sb().table("splus_country_prices").delete().eq("country", country).execute()
+
+
+def _available_numbers(country: str) -> List[Dict]:
+    res = (
+        _sb().table("splus_virtual_numbers")
+        .select("*").eq("country", country).eq("sold", False)
+        .order("id").execute()
+    )
+    return res.data or []
+
+
+def _add_number(country: str, phone: str):
+    _sb().table("splus_virtual_numbers").insert(
+        {"country": country, "phone": phone}
+    ).execute()
+
+
+def _delete_number(number_id: int):
+    _sb().table("splus_virtual_numbers").delete().eq("id", number_id).execute()
+
+
+def _get_number(number_id: int) -> Optional[Dict]:
+    res = _sb().table("splus_virtual_numbers").select("*").eq("id", number_id).limit(1).execute()
+    return res.data[0] if res.data else None
+
+
+def _mark_sold(number_id: int, user_id: int):
+    _sb().table("splus_virtual_numbers").update(
+        {"sold": True, "sold_to": user_id, "sold_at": "now()"}
+    ).eq("id", number_id).execute()
+
+
+def _create_order(user_id: int, number_id: int, phone: str, amount: int) -> int:
+    res = _sb().table("splus_orders").insert(
+        {"user_id": user_id, "number_id": number_id, "phone": phone, "amount": amount}
+    ).execute()
+    return res.data[0]["id"]
+
+
+def _get_order(order_id: int) -> Optional[Dict]:
+    res = _sb().table("splus_orders").select("*").eq("id", order_id).limit(1).execute()
+    return res.data[0] if res.data else None
+
+
+def _update_order(order_id: int, **kwargs):
+    _sb().table("splus_orders").update(kwargs).eq("id", order_id).execute()
+
+
+def _get_user_orders(user_id: int) -> List[Dict]:
+    res = (
+        _sb().table("splus_orders").select("*")
+        .eq("user_id", user_id).order("created_at", desc=True).limit(20).execute()
+    )
+    return res.data or []
+
+
+def _all_orders(limit: int = 50) -> List[Dict]:
+    res = _sb().table("splus_orders").select("*").order("created_at", desc=True).limit(limit).execute()
+    return res.data or []
+
+
+def _wallet_balance(user_id: int) -> int:
+    res = _sb().table("splus_users").select("wallet").eq("user_id", user_id).limit(1).execute()
+    return res.data[0]["wallet"] if res.data else 0
+
+
+def _wallet_add(user_id: int, amount: int, note: str = ""):
+    cur = _wallet_balance(user_id)
+    new_bal = min(cur + amount, WALLET_MAX)
+    _sb().table("splus_users").update({"wallet": new_bal}).eq("user_id", user_id).execute()
+    _sb().table("splus_wallet_txns").insert(
+        {"user_id": user_id, "amount": amount, "note": note}
+    ).execute()
+    return new_bal
+
+
+def _wallet_deduct(user_id: int, amount: int, note: str = "") -> bool:
+    cur = _wallet_balance(user_id)
+    if cur < amount:
+        return False
+    _sb().table("splus_users").update({"wallet": cur - amount}).eq("user_id", user_id).execute()
+    _sb().table("splus_wallet_txns").insert(
+        {"user_id": user_id, "amount": -amount, "note": note}
+    ).execute()
+    return True
+
+
+def _wallet_history(user_id: int) -> List[Dict]:
+    res = (
+        _sb().table("splus_wallet_txns").select("*")
+        .eq("user_id", user_id).order("created_at", desc=True).limit(10).execute()
+    )
+    return res.data or []
+
+
+def _open_support_thread(user_id: int) -> int:
+    res = (
+        _sb().table("splus_support_threads").select("id")
+        .eq("user_id", user_id).eq("open", True).limit(1).execute()
+    )
+    if res.data:
+        return res.data[0]["id"]
+    res2 = _sb().table("splus_support_threads").insert(
+        {"user_id": user_id, "last_msg_from": "user"}
+    ).execute()
+    return res2.data[0]["id"]
+
+
+def _get_support_thread(thread_id: int) -> Optional[Dict]:
+    res = _sb().table("splus_support_threads").select("*").eq("id", thread_id).limit(1).execute()
+    return res.data[0] if res.data else None
+
+
+def _close_support_thread(thread_id: int):
+    _sb().table("splus_support_threads").update({"open": False}).eq("id", thread_id).execute()
+
+
+def _all_users() -> List[Dict]:
+    res = _sb().table("splus_users").select("*").order("created_at", desc=True).execute()
+    return res.data or []
+
+
+def _sold_numbers() -> List[Dict]:
+    res = (
+        _sb().table("splus_virtual_numbers").select("*")
+        .eq("sold", True).order("sold_at", desc=True).execute()
+    )
+    return res.data or []
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# HTTP CLIENT برای سروش‌پلاس
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+@dataclass
+class SPUpdate:
+    update_id: int
+    chat_id: str
+    user_id: str
+    first_name: str
+    username: str
+    text: str
+    callback_data: str
+    callback_id: str
+    message_id: str
+    is_callback: bool
+
+
+class SPlusClient:
+    def __init__(self):
+        self._session: Optional[aiohttp.ClientSession] = None
+        self._offset = 0
+
+    async def _sess(self) -> aiohttp.ClientSession:
+        if self._session is None or self._session.closed:
+            self._session = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=35)
+            )
+        return self._session
+
+    def _url(self, method: str) -> str:
+        return f"{SPLUS_API_BASE}/{SPLUS_BOT_TOKEN}/{method}"
+
+    async def get_updates(self) -> List[SPUpdate]:
+        sess = await self._sess()
+        try:
+            async with sess.get(
+                self._url("getUpdates"),
+                params={"offset": self._offset, "timeout": 25},
+                timeout=aiohttp.ClientTimeout(total=35),
+            ) as r:
+                data = await r.json(content_type=None)
+        except Exception as e:
+            log.debug("splus getUpdates error: %s", e)
+            await asyncio.sleep(2)
+            return []
+
+        if not data.get("ok"):
+            await asyncio.sleep(3)
+            return []
+
+        updates: List[SPUpdate] = []
+        for raw in data.get("result", []):
+            upd = self._parse(raw)
+            self._offset = raw.get("update_id", self._offset) + 1
+            if upd:
+                updates.append(upd)
+        return updates
+
+    def _parse(self, raw: Dict) -> Optional[SPUpdate]:
+        cb = raw.get("callback_query")
+        if cb:
+            sender = cb.get("from", {})
+            msg    = cb.get("message", {})
+            return SPUpdate(
+                update_id    = raw.get("update_id", 0),
+                chat_id      = str(msg.get("chat", {}).get("id", sender.get("id", ""))),
+                user_id      = str(sender.get("id", "")),
+                first_name   = sender.get("first_name", ""),
+                username     = sender.get("username", ""),
+                text         = "",
+                callback_data= cb.get("data", ""),
+                callback_id  = str(cb.get("id", "")),
+                message_id   = str(msg.get("message_id", "")),
+                is_callback  = True,
+            )
+        msg = raw.get("message", {})
+        if msg:
+            sender = msg.get("from", {})
+            if sender.get("is_bot"):
+                return None
+            return SPUpdate(
+                update_id    = raw.get("update_id", 0),
+                chat_id      = str(msg.get("chat", {}).get("id", "")),
+                user_id      = str(sender.get("id", "")),
+                first_name   = sender.get("first_name", ""),
+                username     = sender.get("username", ""),
+                text         = msg.get("text", ""),
+                callback_data= "",
+                callback_id  = "",
+                message_id   = str(msg.get("message_id", "")),
+                is_callback  = False,
+            )
+        return None
+
+    async def send(
+        self, chat_id: str, text: str,
+        reply_markup: Optional[Dict] = None,
+        parse_mode: str = "Markdown",
+    ) -> Optional[str]:
+        sess = await self._sess()
+        payload: Dict[str, Any] = {
+            "chat_id": chat_id,
+            "text":    text,
+            "parse_mode": parse_mode,
+        }
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        try:
+            async with sess.post(self._url("sendMessage"), json=payload) as r:
+                data = await r.json(content_type=None)
+                if data.get("ok"):
+                    return str(data["result"].get("message_id", ""))
+        except Exception as e:
+            log.warning("splus send error: %s", e)
+        return None
+
+    async def answer_cb(self, callback_id: str, text: str = ""):
+        sess = await self._sess()
+        try:
+            async with sess.post(
+                self._url("answerCallbackQuery"),
+                json={"callback_query_id": callback_id, "text": text},
+            ) as r:
+                await r.read()
+        except Exception:
+            pass
+
+    async def forward_photo(self, to_chat_id: str, from_chat_id: str, file_id: str, caption: str = ""):
+        """فیش رو به ادمین فوروارد میکنه."""
+        sess = await self._sess()
+        try:
+            async with sess.post(
+                self._url("sendPhoto"),
+                json={"chat_id": to_chat_id, "photo": file_id, "caption": caption, "parse_mode": "Markdown"},
+            ) as r:
+                await r.read()
+        except Exception:
+            pass
+
+    async def close(self):
+        if self._session and not self._session.closed:
+            await self._session.close()
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# TELEGRAM CODE READER  (از pool ربات ویو)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+def _normalize_phone(phone: str) -> str:
+    """فرمت شماره رو برای مچ‌کردن با فیلد phone جدول accounts یکسان میکنه."""
+    p = re.sub(r"[^\d+]", "", phone or "")
+    if p and not p.startswith("+"):
+        p = "+" + p
+    return p
+
+
+async def _read_tg_code(phone: str, timeout: int = CODE_WAIT_SEC) -> Optional[str]:
+    """
+    شماره‌ای که کاربر همین الان از سروش‌پلاس خریده، همون شماره‌ی تلگرامی
+    هم هست — یعنی توی جدول accounts ربات ویو، همین phone از قبل
+    session داره (چون ربات ویو از این شماره‌ها برای ویو/جوین استفاده میکنه).
+
+    پس اینجا:
+      ۱. session رو از جدول accounts (با همین phone) میخونیم
+      ۲. با Telethon به همون اکانت وصل میشیم
+      ۳. پیام‌های ربات «Verification Codes» (777000) رو پول میکنیم
+      ۴. تا timeout صبر میکنیم، اولین کد جدید رو برمیگردونیم
+
+    این دقیقاً یعنی: کد سروش‌پلاس که برای +123456789 میاد،
+    از همون اکانت +123456789 در تلگرام (که ربات ویو بهش دسترسی داره)
+    خونده و برای کاربر ارسال میشه.
+    """
+    phone_norm = _normalize_phone(phone)
+    try:
+        from core.engine import make_client
+        from models.database import get_session, get_account
+
+        acc = await asyncio.to_thread(get_account, phone_norm)
+        if not acc:
+            log.warning("_read_tg_code: no account/session for phone=%s در جدول accounts", phone_norm)
+            return None
+
+        ss = await asyncio.to_thread(get_session, phone_norm)
+        if not ss:
+            log.warning("_read_tg_code: session خالی برای %s", phone_norm)
+            return None
+
+        client = make_client(ss, phone=phone_norm)
+        await asyncio.wait_for(client.connect(), timeout=15)
+        if not await client.is_user_authorized():
+            await client.disconnect()
+            log.warning("_read_tg_code: اکانت %s authorize نشده", phone_norm)
+            return None
+
+        deadline = time.monotonic() + timeout
+        code_re  = re.compile(r"\b(\d{4,7})\b")
+
+        # آخرین پیام قبل از شروع انتظار (برای تشخیص پیام جدید بعد از خرید)
+        last_known_id = 0
+        async for msg in client.iter_messages(TG_VERIFICATION_BOT, limit=1):
+            last_known_id = msg.id
+
+        while time.monotonic() < deadline:
+            await asyncio.sleep(3)
+            async for msg in client.iter_messages(TG_VERIFICATION_BOT, limit=5):
+                if msg.id <= last_known_id:
+                    continue
+                m = code_re.search(msg.text or "")
+                if m:
+                    await client.disconnect()
+                    return m.group(1)
+
+        await client.disconnect()
+        return None
+    except Exception as e:
+        log.warning("_read_tg_code error (phone=%s): %s", phone_norm, e)
+        return None
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# STATE MACHINE
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+@dataclass
+class UserSession:
+    state:      str = "idle"          # idle | awaiting_receipt | awaiting_support_msg | awaiting_withdraw | awaiting_add_number | awaiting_add_country | awaiting_set_price | awaiting_card | owner_reply
+    order_id:   Optional[int] = None
+    number_id:  Optional[int] = None
+    country:    Optional[str] = None
+    thread_id:  Optional[int] = None
+    target_uid: Optional[int] = None  # برای owner_reply
+    extra:      Dict          = field(default_factory=dict)
+
+_sessions: Dict[str, UserSession] = {}
+
+def _sess(uid: str) -> UserSession:
+    if uid not in _sessions:
+        _sessions[uid] = UserSession()
+    return _sessions[uid]
+
+def _reset(uid: str):
+    _sessions[uid] = UserSession()
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# KEYBOARDS
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+def _inline(*rows: Tuple[str, str]) -> Dict:
+    """inline keyboard: هر row یه (text, callback_data)"""
+    return {"inline_keyboard": [[{"text": t, "callback_data": d}] for t, d in rows]}
+
+
+def _inline_grid(buttons: List[Tuple[str, str]], cols: int = 2) -> Dict:
+    rows = []
+    for i in range(0, len(buttons), cols):
+        rows.append([{"text": t, "callback_data": d} for t, d in buttons[i:i+cols]])
+    return {"inline_keyboard": rows}
+
+
+def _reply_kb(*labels: str) -> Dict:
+    return {
+        "keyboard":          [[{"text": l}] for l in labels],
+        "resize_keyboard":   True,
+        "one_time_keyboard": False,
+    }
+
+
+MAIN_MENU_KB = _reply_kb(
+    "🛍 خرید شماره مجازی",
+    "💰 کیف پول",
+    "📞 پشتیبانی",
+    "ℹ️ درباره شماره مجازی",
+)
+
+OWNER_MENU_KB = _reply_kb(
+    "👥 کاربران",
+    "📋 شماره‌های فروخته‌شده",
+    "🛒 خریدها",
+    "💳 تنظیم کارت",
+    "🌍 تنظیم قیمت کشورها",
+    "➕ افزودن شماره",
+    "🔙 بازگشت به پنل کاربر",
+)
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# HANDLER ENGINE
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+class SPlusBot:
+    def __init__(self, client: SPlusClient):
+        self.sp = client
+
+    # ── helpers ───────────────────────────────────────────
+
+    async def _send(self, cid: str, text: str, kb=None, pm="Markdown"):
+        return await self.sp.send(cid, text, kb, pm)
+
+    async def _menu(self, cid: str, uid_int: int):
+        if uid_int == OWNER_ID:
+            await self._send(cid, "🔑 *پنل مالک*\nیه گزینه انتخاب کن:", OWNER_MENU_KB)
+        else:
+            await self._send(cid, "📱 *منوی اصلی*", MAIN_MENU_KB)
+
+    # ── main dispatcher ───────────────────────────────────
+
+    async def handle(self, upd: SPUpdate):
+        uid   = upd.user_id
+        uid_i = int(uid)
+        cid   = upd.chat_id
+        sess  = _sess(uid)
+
+        # ensure user row exists
+        await asyncio.to_thread(_upsert_user, uid_i, upd.first_name, upd.username)
+
+        if upd.is_callback:
+            await self._on_callback(upd, sess)
+            return
+
+        txt = upd.text.strip()
+
+        # ── state-driven handlers ──
+        if sess.state == "awaiting_receipt":
+            await self._receipt_text_handler(upd, sess)
+            return
+        if sess.state == "awaiting_support_msg":
+            await self._user_support_msg(upd, sess)
+            return
+        if sess.state == "awaiting_withdraw":
+            await self._handle_withdraw_input(upd, sess)
+            return
+        if sess.state == "awaiting_add_number":
+            await self._handle_add_number_input(upd, sess)
+            return
+        if sess.state == "awaiting_add_country":
+            await self._handle_add_country_input(upd, sess)
+            return
+        if sess.state == "awaiting_set_price":
+            await self._handle_set_price_input(upd, sess)
+            return
+        if sess.state == "awaiting_card":
+            await self._handle_card_input(upd, sess)
+            return
+        if sess.state == "owner_reply":
+            await self._handle_owner_reply(upd, sess)
+            return
+
+        # ── commands & menu buttons ──
+        if txt in ("/start", "start"):
+            await self._on_start(upd)
+            return
+
+        if txt in ("🔙 بازگشت به پنل کاربر", "/user"):
+            _reset(uid)
+            await self._menu(cid, uid_i)
+            return
+
+        if uid_i == OWNER_ID:
+            if await self._owner_text(upd, txt):
+                return
+
+        if txt == "🛍 خرید شماره مجازی":
+            await self._show_countries(cid)
+        elif txt == "💰 کیف پول":
+            await self._show_wallet(upd)
+        elif txt == "📞 پشتیبانی":
+            await self._start_support(upd)
+        elif txt == "ℹ️ درباره شماره مجازی":
+            await self._about(cid)
+        else:
+            # پیام متنی کاربر که در حالت پشتیبانی نیست
+            # اگه thread باز داره، پیامش رو به ادمین بزن
+            await self._auto_support_relay(upd)
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # START / TERMS
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    async def _on_start(self, upd: SPUpdate):
+        uid_i = int(upd.user_id)
+        user  = await asyncio.to_thread(_get_user, uid_i)
+        if user and user.get("accepted_terms"):
+            await self._menu(upd.chat_id, uid_i)
+            return
+
+        mention = f"@{upd.username}" if upd.username else upd.first_name
+        greeting = (
+            f"👋 **سلام {mention} عزیز**\n\n"
+            f"به فروشگاه شماره مجازی خوش آمدید ❤️\n\n"
+            f"قبل از شروع، قوانین زیر را مطالعه و تأیید کنید:\n\n"
+            f"{TERMS_FA}"
+        )
+        kb = _inline(("✅ پذیرش قوانین و ورود به ربات", "accept_terms"))
+        await self._send(upd.chat_id, greeting, kb)
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # CALLBACK DISPATCHER
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    async def _on_callback(self, upd: SPUpdate, sess: UserSession):
+        d   = upd.callback_data
+        uid = upd.user_id
+        cid = upd.chat_id
+
+        await self.sp.answer_cb(upd.callback_id)
+
+        if d == "accept_terms":
+            await asyncio.to_thread(_accept_terms, int(uid))
+            await self._send(cid, "✅ قوانین پذیرفته شد. به ربات خوش آمدید!")
+            await self._menu(cid, int(uid))
+            return
+
+        if d.startswith("country:"):
+            await self._show_numbers(cid, d.split(":", 1)[1], sess)
+            return
+
+        if d.startswith("buy:"):
+            await self._start_purchase(upd, sess, int(d.split(":", 1)[1]))
+            return
+
+        if d == "pay_wallet":
+            await self._pay_with_wallet(upd, sess)
+            return
+
+        if d == "pay_card":
+            await self._ask_for_receipt(upd, sess)
+            return
+
+        if d.startswith("confirm_order:"):
+            await self._admin_confirm_order(upd, int(d.split(":", 1)[1]))
+            return
+
+        if d.startswith("reject_order:"):
+            await self._admin_reject_order(upd, int(d.split(":", 1)[1]))
+            return
+
+        if d.startswith("reply_user:"):
+            await self._admin_start_reply(upd, sess, int(d.split(":", 1)[1]))
+            return
+
+        if d == "next_step":
+            await self._start_code_wait(upd, sess)
+            return
+
+        if d == "done_registration":
+            _reset(uid)
+            await self._send(cid, "🎉 ثبت‌نام با موفقیت انجام شد! کانالمون رو دنبال کن.")
+            return
+
+        if d == "back_menu":
+            _reset(uid)
+            await self._menu(cid, int(uid))
+            return
+
+        if d.startswith("wallet_charge:"):
+            await self._wallet_charge_step(upd, sess, int(d.split(":", 1)[1]))
+            return
+
+        if d == "wallet_withdraw":
+            sess.state = "awaiting_withdraw"
+            await self._send(cid, f"💸 مبلغ برداشت را وارد کن (حداقل {WALLET_WITHDRAW_MIN:,} تومان):")
+            return
+
+        if d.startswith("owner_set_price:"):
+            sess.state  = "awaiting_set_price"
+            sess.country = d.split(":", 1)[1]
+            await self._send(cid, f"قیمت جدید برای *{sess.country}* (تومان) رو وارد کن:", pm="Markdown")
+            return
+
+        if d.startswith("owner_del_country:"):
+            await asyncio.to_thread(_delete_country, d.split(":", 1)[1])
+            await self._send(cid, "✅ کشور حذف شد.")
+            return
+
+        if d.startswith("owner_del_number:"):
+            await asyncio.to_thread(_delete_number, int(d.split(":", 1)[1]))
+            await self._send(cid, "✅ شماره حذف شد.")
+            return
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # PURCHASE FLOW
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    async def _show_countries(self, cid: str):
+        countries = await asyncio.to_thread(_get_countries)
+        if not countries:
+            await self._send(cid, "⚠️ در حال حاضر هیچ کشوری موجود نیست.")
+            return
+        buttons = [
+            (f"{c.get('flag','')} {c['country']} — {c['price']:,} تومان", f"country:{c['country']}")
+            for c in countries
+        ]
+        lines = "\n".join(f"• {c.get('flag','')} *{c['country']}*: {c['price']:,} تومان" for c in countries)
+        await self._send(
+            cid,
+            f"🌍 *انتخاب کشور*\n\n{lines}\n\nروی کشور مورد نظر کلیک کن:",
+            _inline_grid(buttons, cols=1),
+        )
+
+    async def _show_numbers(self, cid: str, country: str, sess: UserSession):
+        numbers = await asyncio.to_thread(_available_numbers, country)
+        if not numbers:
+            await self._send(cid, f"⚠️ شماره موجود برای *{country}* تموم شد. بعداً چک کن.", pm="Markdown")
+            return
+        buttons = [(f"📱 {n['phone']}", f"buy:{n['id']}") for n in numbers[:20]]
+        price   = await asyncio.to_thread(_get_price, country) or 0
+        await self._send(
+            cid,
+            f"📋 شماره‌های موجود برای *{country}*\n💰 قیمت: {price:,} تومان\n\nیه شماره انتخاب کن:",
+            _inline_grid(buttons, cols=1),
+        )
+        sess.country = country
+
+    async def _start_purchase(self, upd: SPUpdate, sess: UserSession, number_id: int):
+        uid_i  = int(upd.user_id)
+        num    = await asyncio.to_thread(_get_number, number_id)
+        if not num or num.get("sold"):
+            await self._send(upd.chat_id, "⚠️ این شماره قبلاً فروخته شده. یه شماره دیگه انتخاب کن.")
+            await self._show_countries(upd.chat_id)
+            return
+
+        country = num["country"]
+        price   = await asyncio.to_thread(_get_price, country) or 0
+        balance = await asyncio.to_thread(_wallet_balance, uid_i)
+
+        sess.number_id = number_id
+        sess.country   = country
+
+        card_num  = _setting("splus_card_number")
+        card_name = _setting("splus_card_owner")
+        terms_q   = f"> {TERMS_FA[:200]}...\n"
+
+        kb_btns = [("💳 پرداخت کارت‌به‌کارت", "pay_card")]
+        if balance >= price:
+            kb_btns.insert(0, (f"💰 پرداخت از کیف پول ({balance:,} تومان)", "pay_wallet"))
+
+        await self._send(
+            upd.chat_id,
+            f"🛒 *اطلاعات سفارش*\n\n"
+            f"📱 شماره: `{num['phone']}`\n"
+            f"🌍 کشور: {country}\n"
+            f"💰 مبلغ: {price:,} تومان\n\n"
+            f"💳 شماره کارت: `{card_num}`\n"
+            f"👤 به نام: *{card_name}*\n\n"
+            f"روش پرداخت رو انتخاب کن:",
+            _inline_grid(kb_btns, cols=1),
+        )
+
+    async def _pay_with_wallet(self, upd: SPUpdate, sess: UserSession):
+        uid_i  = int(upd.user_id)
+        num    = await asyncio.to_thread(_get_number, sess.number_id)
+        country = sess.country or (num["country"] if num else "")
+        price  = await asyncio.to_thread(_get_price, country) or 0
+
+        ok = await asyncio.to_thread(
+            _wallet_deduct, uid_i, price, f"خرید شماره {num['phone'] if num else ''}"
+        )
+        if not ok:
+            await self._send(upd.chat_id, "❌ موجودی کیف پول کافی نیست.")
+            return
+
+        order_id = await asyncio.to_thread(
+            _create_order, uid_i, sess.number_id, num["phone"], price
+        )
+        await asyncio.to_thread(_update_order, order_id, status="confirmed")
+        await asyncio.to_thread(_mark_sold, sess.number_id, uid_i)
+
+        await self._deliver_number(upd.chat_id, upd.user_id, num, order_id, sess)
+
+    async def _ask_for_receipt(self, upd: SPUpdate, sess: UserSession):
+        num   = await asyncio.to_thread(_get_number, sess.number_id)
+        price = await asyncio.to_thread(_get_price, sess.country or "") or 0
+        order_id = await asyncio.to_thread(
+            _create_order, int(upd.user_id), sess.number_id, num["phone"], price
+        )
+        sess.order_id = order_id
+        sess.state    = "awaiting_receipt"
+        await self._send(
+            upd.chat_id,
+            f"💳 مبلغ *{price:,} تومان* را کارت‌به‌کارت کن.\n\n"
+            f"بعد از واریز، تصویر فیش رو اینجا ارسال کن و منتظر تأیید پشتیبانی باشید.",
+            _inline(("❌ انصراف", "back_menu")),
+        )
+
+    async def _receipt_text_handler(self, upd: SPUpdate, sess: UserSession):
+        """
+        کاربر فیش رو میفرسته — چون سروش‌پلاس ممکنه photo support نداشته باشه،
+        متن فیش یا فایل رو قبول میکنیم.
+        """
+        cid = upd.chat_id
+        txt = upd.text.strip()
+        order = await asyncio.to_thread(_get_order, sess.order_id)
+        if not order:
+            _reset(upd.user_id)
+            return
+
+        await asyncio.to_thread(_update_order, sess.order_id, status="pending_confirm", receipt_file_id=txt[:500])
+
+        # اطلاع‌رسانی به همه ادمین‌ها
+        num = await asyncio.to_thread(_get_number, order["number_id"])
+        for admin_id in SUPPORT_IDS:
+            kb = _inline_grid([
+                (f"✅ تأیید سفارش #{sess.order_id}", f"confirm_order:{sess.order_id}"),
+                (f"❌ رد سفارش #{sess.order_id}",    f"reject_order:{sess.order_id}"),
+            ], cols=1)
+            await self.sp.send(
+                str(admin_id),
+                f"📥 *فیش واریزی جدید*\n\n"
+                f"سفارش: #{sess.order_id}\n"
+                f"کاربر: {upd.first_name} (`{upd.user_id}`)\n"
+                f"شماره: `{num['phone'] if num else '—'}`\n"
+                f"مبلغ: {order['amount']:,} تومان\n\n"
+                f"فیش:\n{txt[:300]}",
+                kb,
+            )
+
+        sess.state = "idle"
+        await self._send(cid, "✅ فیش دریافت شد. منتظر تأیید پشتیبانی باشید.")
+
+    async def _admin_confirm_order(self, upd: SPUpdate, order_id: int):
+        if int(upd.user_id) not in SUPPORT_IDS:
+            return
+        order = await asyncio.to_thread(_get_order, order_id)
+        if not order or order["status"] == "delivered":
+            await self._send(upd.chat_id, "⚠️ این سفارش قبلاً پردازش شده.")
+            return
+
+        await asyncio.to_thread(_update_order, order_id, status="confirmed")
+        await asyncio.to_thread(_mark_sold, order["number_id"], order["user_id"])
+
+        num = await asyncio.to_thread(_get_number, order["number_id"])
+        fake_upd = SPUpdate(
+            update_id=0, chat_id=str(order["user_id"]), user_id=str(order["user_id"]),
+            first_name="", username="", text="", callback_data="", callback_id="",
+            message_id="", is_callback=False,
+        )
+        fake_sess = UserSession(number_id=order["number_id"], country=num["country"] if num else "")
+        await self._deliver_number(str(order["user_id"]), str(order["user_id"]), num, order_id, fake_sess)
+        await self._send(upd.chat_id, f"✅ سفارش #{order_id} تأیید و تحویل داده شد.")
+
+    async def _admin_reject_order(self, upd: SPUpdate, order_id: int):
+        if int(upd.user_id) not in SUPPORT_IDS:
+            return
+        order = await asyncio.to_thread(_get_order, order_id)
+        if not order:
+            return
+        await asyncio.to_thread(_update_order, order_id, status="cancelled")
+        await self._send(upd.chat_id, f"❌ سفارش #{order_id} رد شد.")
+        await self.sp.send(
+            str(order["user_id"]),
+            f"❌ متأسفانه سفارش شما (#{order_id}) تأیید نشد.\n"
+            f"برای اطلاعات بیشتر با پشتیبانی تماس بگیرید.",
+        )
+
+    async def _deliver_number(self, cid: str, uid: str, num: Optional[Dict], order_id: int, sess: UserSession):
+        """شماره رو تحویل میده و منتظر کد میمونه."""
+        phone = num["phone"] if num else "—"
+        await asyncio.to_thread(_update_order, order_id, status="delivered")
+
+        await self.sp.send(
+            cid,
+            f"🎉 *شماره شما آماده است!*\n\n"
+            f"📱 شماره: `{phone}`\n"
+            f"_(برای کپی روش کلیک کن)_\n\n"
+            f"⏳ در حال دریافت کد ورود... ({CODE_WAIT_SEC} ثانیه صبر کن)",
+            _inline(("▶️ مرحله بعد — وارد کردن کد", "next_step")),
+        )
+        sess.number_id = num["id"] if num else None
+        _sessions[uid]  = sess
+        _sessions[uid].state = "code_wait"
+
+    async def _start_code_wait(self, upd: SPUpdate, sess: UserSession):
+        cid = upd.chat_id
+        num = await asyncio.to_thread(_get_number, sess.number_id) if sess.number_id else None
+        phone = num["phone"] if num else ""
+
+        await self._send(cid, f"⏳ منتظر کد برای شماره `{phone}` هستیم...")
+        code = await _read_tg_code(phone, CODE_WAIT_SEC)
+
+        if code:
+            await self.sp.send(
+                cid,
+                f"✅ *کد ورود دریافت شد:*\n\n`{code}`\n\n"
+                f"⚠️ *مهم:* اگه کد رو از دست دادی، دیگه نمیتونی وارد کنی.\n\n"
+                f"بعد از ثبت‌نام در سروش‌پلاس دکمه زیر رو بزن:",
+                _inline(("✅ وارد شدم", "done_registration")),
+            )
+        else:
+            await self.sp.send(
+                cid,
+                f"⚠️ کد در {CODE_WAIT_SEC} ثانیه دریافت نشد.\n"
+                f"ممکنه کمی دیر رسیده باشه — صبر کن یا با پشتیبانی تماس بگیر.",
+                _inline(
+                    ("📞 پشتیبانی", "back_menu"),
+                    ("✅ وارد شدم", "done_registration"),
+                ),
+            )
+        _reset(upd.user_id)
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # WALLET
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    async def _show_wallet(self, upd: SPUpdate):
+        uid_i   = int(upd.user_id)
+        balance = await asyncio.to_thread(_wallet_balance, uid_i)
+        history = await asyncio.to_thread(_wallet_history, uid_i)
+        lines = "\n".join(
+            f"{'➕' if t['amount']>0 else '➖'} {abs(t['amount']):,} تومان — {t.get('note','')}"
+            for t in history
+        ) or "_(هنوز تراکنشی نداری)_"
+
+        charge_btns = [
+            (f"شارژ {amt:,} تومان", f"wallet_charge:{amt}")
+            for amt in [50_000, 100_000, 200_000, 500_000, 1_000_000]
+        ]
+        kb = _inline_grid(charge_btns, cols=2)
+        kb["inline_keyboard"].append([{"text": "💸 درخواست برداشت", "callback_data": "wallet_withdraw"}])
+
+        await self._send(
+            upd.chat_id,
+            f"💰 *کیف پول شما*\n\n"
+            f"موجودی: *{balance:,}* تومان\n"
+            f"سقف: {WALLET_MAX:,} تومان\n\n"
+            f"*آخرین تراکنش‌ها:*\n{lines}",
+            kb,
+        )
+
+    async def _wallet_charge_step(self, upd: SPUpdate, sess: UserSession, amount: int):
+        """شارژ کیف پول — کارت‌به‌کارت."""
+        card_num  = _setting("splus_card_number")
+        card_name = _setting("splus_card_owner")
+        sess.state    = "awaiting_receipt"
+        sess.extra    = {"wallet_charge": amount}
+        sess.order_id = None  # مشخص میکنه شارژ کیف‌پول هست نه خرید شماره
+
+        await self._send(
+            upd.chat_id,
+            f"💳 برای شارژ *{amount:,} تومان*:\n\n"
+            f"شماره کارت: `{card_num}`\n"
+            f"به نام: *{card_name}*\n\n"
+            f"بعد از واریز، فیش رو ارسال کن:",
+            _inline(("❌ انصراف", "back_menu")),
+        )
+
+    async def _handle_withdraw_input(self, upd: SPUpdate, sess: UserSession):
+        txt = upd.text.strip().replace(",", "")
+        if not txt.isdigit():
+            await self._send(upd.chat_id, "❌ مبلغ نامعتبر.")
+            return
+        amount = int(txt)
+        if amount < WALLET_WITHDRAW_MIN:
+            await self._send(upd.chat_id, f"❌ حداقل مبلغ برداشت {WALLET_WITHDRAW_MIN:,} تومان.")
+            return
+        bal = await asyncio.to_thread(_wallet_balance, int(upd.user_id))
+        if amount > bal:
+            await self._send(upd.chat_id, f"❌ موجودی کافی نیست. موجودی: {bal:,} تومان")
+            return
+        # درخواست برداشت به ادمین
+        for admin_id in SUPPORT_IDS:
+            kb = _inline((f"✅ تأیید برداشت — {int(upd.user_id)}", f"reply_user:{upd.user_id}"))
+            await self.sp.send(
+                str(admin_id),
+                f"💸 *درخواست برداشت*\n\n"
+                f"کاربر: {upd.first_name} (`{upd.user_id}`)\n"
+                f"مبلغ: {amount:,} تومان\n"
+                f"موجودی: {bal:,} تومان",
+                kb,
+            )
+        _reset(upd.user_id)
+        await self._send(upd.chat_id, "✅ درخواست برداشت ثبت شد. پشتیبانی تأیید میکنه.")
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # SUPPORT
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    async def _start_support(self, upd: SPUpdate):
+        sess = _sess(upd.user_id)
+        sess.state    = "awaiting_support_msg"
+        thread_id     = await asyncio.to_thread(_open_support_thread, int(upd.user_id))
+        sess.thread_id = thread_id
+        await self._send(upd.chat_id, "📞 پشتیبانی آماده است. پیامت رو بفرست:")
+
+    async def _user_support_msg(self, upd: SPUpdate, sess: UserSession):
+        txt       = upd.text.strip()
+        thread_id = sess.thread_id or await asyncio.to_thread(_open_support_thread, int(upd.user_id))
+        sess.thread_id = thread_id
+
+        for admin_id in SUPPORT_IDS:
+            await self.sp.send(
+                str(admin_id),
+                f"📩 *پیام پشتیبانی #{thread_id}*\n"
+                f"از: {upd.first_name} (`{upd.user_id}`)\n\n{txt}",
+                _inline((f"↩️ پاسخ به {upd.first_name}", f"reply_user:{upd.user_id}")),
+            )
+        await self._send(upd.chat_id, "✅ پیام ارسال شد. منتظر پاسخ باش.")
+
+    async def _auto_support_relay(self, upd: SPUpdate):
+        """اگه کاربر پیام متنی بدون state بفرسته، اگه thread باز داره relay میکنه."""
+        # فقط وقتی thread باز وجود داشته باشه
+        pass
+
+    async def _admin_start_reply(self, upd: SPUpdate, sess: UserSession, target_uid: int):
+        if int(upd.user_id) not in SUPPORT_IDS:
+            return
+        sess.state      = "owner_reply"
+        sess.target_uid = target_uid
+        await self._send(upd.chat_id, f"↩️ پاسخ به کاربر `{target_uid}` رو بنویس:", pm="Markdown")
+
+    async def _handle_owner_reply(self, upd: SPUpdate, sess: UserSession):
+        if not sess.target_uid:
+            _reset(upd.user_id)
+            return
+        txt = upd.text.strip()
+        await self.sp.send(
+            str(sess.target_uid),
+            f"📨 *پاسخ پشتیبانی:*\n\n{txt}",
+            _inline(("↩️ پاسخ", f"reply_user:{upd.user_id}")),
+        )
+        await self._send(upd.chat_id, "✅ پاسخ ارسال شد.")
+        _reset(upd.user_id)
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # ABOUT
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    async def _about(self, cid: str):
+        await self._send(
+            cid,
+            "ℹ️ *درباره شماره مجازی*\n\n"
+            "شماره مجازی یک شماره خارجی دائمی است که برای ثبت‌نام در سرویس‌هایی "
+            "مثل سروش‌پلاس استفاده می‌شود.\n\n"
+            "✅ دائمی و اختصاصی\n"
+            "✅ از کشورهای مختلف\n"
+            "✅ بدون نیاز به سیم‌کارت فیزیکی\n\n"
+            "برای خرید از منوی *خرید شماره مجازی* اقدام کنید.",
+        )
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # OWNER PANEL
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    async def _owner_text(self, upd: SPUpdate, txt: str) -> bool:
+        cid = upd.chat_id
+        sess = _sess(upd.user_id)
+
+        if txt == "👥 کاربران":
+            users = await asyncio.to_thread(_all_users)
+            lines = "\n".join(
+                f"• {u.get('first_name','—')} (`{u['user_id']}`) — {u.get('wallet',0):,} تومان"
+                for u in users[:30]
+            ) or "_(هنوز کاربری نیست)_"
+            await self._send(cid, f"👥 *کاربران* ({len(users)} نفر)\n\n{lines}")
+            return True
+
+        if txt == "📋 شماره‌های فروخته‌شده":
+            nums = await asyncio.to_thread(_sold_numbers)
+            lines = "\n".join(
+                f"• `{n['phone']}` ({n['country']}) → uid:{n.get('sold_to','')}"
+                for n in nums[:30]
+            ) or "_(هنوز شماره‌ای فروخته نشده)_"
+            await self._send(cid, f"📋 *شماره‌های فروخته‌شده* ({len(nums)} تا)\n\n{lines}")
+            return True
+
+        if txt == "🛒 خریدها":
+            orders = await asyncio.to_thread(_all_orders, 30)
+            lines  = "\n".join(
+                f"• #{o['id']} — uid:{o['user_id']} — {o['amount']:,}ت — {o['status']}"
+                for o in orders
+            ) or "_(هنوز خریدی نیست)_"
+            await self._send(cid, f"🛒 *خریدها*\n\n{lines}")
+            return True
+
+        if txt == "💳 تنظیم کارت":
+            sess.state = "awaiting_card"
+            sess.extra = {"step": "number"}
+            await self._send(cid, "شماره کارت جدید رو وارد کن:")
+            return True
+
+        if txt == "🌍 تنظیم قیمت کشورها":
+            await self._owner_countries_panel(cid)
+            return True
+
+        if txt == "➕ افزودن شماره":
+            countries = await asyncio.to_thread(_get_countries)
+            if not countries:
+                await self._send(cid, "⚠️ اول کشوری اضافه کن.")
+                return True
+            sess.state = "awaiting_add_country"
+            names = "\n".join(f"• {c['country']}" for c in countries)
+            await self._send(cid, f"کشور رو بنویس (از لیست):\n{names}")
+            return True
+
+        return False
+
+    async def _owner_countries_panel(self, cid: str):
+        countries = await asyncio.to_thread(_get_countries)
+        if not countries:
+            # پنل اضافه کردن کشور جدید
+            _sess_obj = _sessions.get(cid.replace("-", "")) or UserSession()
+            _sess_obj.state = "awaiting_add_country"
+            _sessions[cid]  = _sess_obj
+            await self._send(cid, "🌍 هنوز کشوری نیست.\nنام کشور جدید رو بنویس (مثلاً: روسیه):")
+            return
+
+        lines = "\n".join(f"• {c.get('flag','')} {c['country']}: {c['price']:,} تومان" for c in countries)
+        btns  = []
+        for c in countries:
+            btns.append((f"✏️ {c['country']}", f"owner_set_price:{c['country']}"))
+            btns.append((f"🗑 حذف {c['country']}", f"owner_del_country:{c['country']}"))
+        btns.append(("➕ کشور جدید", "owner_set_price:__new__"))
+        await self._send(
+            cid,
+            f"🌍 *قیمت‌گذاری کشورها*\n\n{lines}",
+            _inline_grid(btns, cols=2),
+        )
+
+    async def _handle_card_input(self, upd: SPUpdate, sess: UserSession):
+        step = sess.extra.get("step", "number")
+        if step == "number":
+            sess.extra["card_number"] = upd.text.strip()
+            sess.extra["step"]        = "owner"
+            await self._send(upd.chat_id, "نام صاحب کارت رو وارد کن:")
+        else:
+            await asyncio.to_thread(_set_setting, "splus_card_number", sess.extra.get("card_number", ""))
+            await asyncio.to_thread(_set_setting, "splus_card_owner", upd.text.strip())
+            _reset(upd.user_id)
+            await self._send(upd.chat_id, "✅ اطلاعات کارت ذخیره شد.")
+
+    async def _handle_add_country_input(self, upd: SPUpdate, sess: UserSession):
+        country = upd.text.strip()
+        sess.country = country
+        sess.state   = "awaiting_add_number"
+        sess.extra   = {"mode": "country_then_number"}
+        await self._send(
+            upd.chat_id,
+            f"کشور: *{country}*\nقیمت (تومان) رو وارد کن:",
+            pm="Markdown",
+        )
+
+    async def _handle_add_number_input(self, upd: SPUpdate, sess: UserSession):
+        mode = sess.extra.get("mode", "")
+        if mode == "country_then_number":
+            # اول قیمت
+            txt = upd.text.strip().replace(",", "")
+            if not txt.isdigit():
+                await self._send(upd.chat_id, "❌ مبلغ نامعتبر.")
+                return
+            await asyncio.to_thread(_set_price, sess.country, int(txt))
+            sess.extra["mode"] = "number_input"
+            await self._send(upd.chat_id, f"✅ قیمت ثبت شد.\nحالا شماره‌ها رو بفرست (هر خط یه شماره):")
+        else:
+            # شماره‌ها
+            phones = [l.strip() for l in upd.text.splitlines() if l.strip()]
+            for ph in phones:
+                await asyncio.to_thread(_add_number, sess.country, ph)
+            _reset(upd.user_id)
+            await self._send(upd.chat_id, f"✅ {len(phones)} شماره برای *{sess.country}* اضافه شد.", pm="Markdown")
+
+    async def _handle_set_price_input(self, upd: SPUpdate, sess: UserSession):
+        if sess.country == "__new__":
+            sess.country = upd.text.strip()
+            sess.extra   = {"step": "price"}
+            await self._send(upd.chat_id, f"قیمت *{sess.country}* (تومان):", pm="Markdown")
+            return
+        txt = upd.text.strip().replace(",", "")
+        if not txt.isdigit():
+            await self._send(upd.chat_id, "❌ مبلغ نامعتبر.")
+            return
+        await asyncio.to_thread(_set_price, sess.country, int(txt))
+        _reset(upd.user_id)
+        await self._send(upd.chat_id, f"✅ قیمت {sess.country} به {int(txt):,} تومان تنظیم شد.")
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# ENTRY POINT — اجرا از main.py
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+async def start_splus_bot():
+    if not SPLUS_BOT_TOKEN:
+        log.warning("SPLUS_BOT_TOKEN not set — splus sales bot disabled")
+        return
+
+    log.info("🟢 SroushPlus sales bot starting...")
+    client = SPlusClient()
+    bot    = SPlusBot(client)
+    backoff = 1.0
+
+    while True:
+        try:
+            updates = await client.get_updates()
+            backoff  = 1.0
+            for upd in updates:
+                try:
+                    await bot.handle(upd)
+                except Exception as e:
+                    log.exception("splus handle error uid=%s: %s", upd.user_id, e)
+        except asyncio.CancelledError:
+            await client.close()
+            log.info("splus sales bot stopped")
+            return
+        except Exception as e:
+            log.warning("splus poll error: %s — retry in %.0fs", e, backoff)
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 30.0)
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# INTEGRATION PATCH برای main.py ربات ویو
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#
+# توی viwe-main/main.py داخل تابع on_startup() این دوتا خط رو اضافه کن:
+#
+#   from splus_sales_bot import start_splus_bot
+#   spawn(start_splus_bot())
+#
+# همین. هر دو ربات روی یه event loop و یه Supabase instance اجرا میشن.
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+if __name__ == "__main__":
+    # تست مستقل بدون main.py
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(start_splus_bot())
