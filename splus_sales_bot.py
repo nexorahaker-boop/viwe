@@ -47,7 +47,7 @@ SUPPORT_IDS: List[int] = [
     int(x.strip()) for x in os.getenv("SPLUS_SUPPORT_IDS", str(OWNER_ID)).split(",")
     if x.strip().isdigit()
 ]
-TG_VERIFICATION_BOT = os.getenv("TG_VERIFICATION_BOT", "777000")
+TG_VERIFICATION_BOT = os.getenv("TG_VERIFICATION_BOT", "@VerificationCodes")
 
 CODE_WAIT_SEC        = 90
 WALLET_MAX           = 2_000_000
@@ -899,26 +899,31 @@ _cached_verification_peer = None
 
 def _verification_peer():
     """
-    ✅ FIX مهم: ۷۷۷۰۰۰ حساب رسمی سرویس تلگرام برای ارسال کدهای تأیید
-    (Service Notifications) هست. اگه رشته‌ی خام "777000" رو مستقیم به
-    Telethon بدیم، اون فکر میکنه یه یوزرنیمه (مثل username معمولی)،
-    سعی میکنه با ResolveUsernameRequest پیداش کنه، و چون "777000" یه
-    یوزرنیم معتبر نیست فوری (در کسری از ثانیه) خطای زیر میده:
-        "Cannot find any entity corresponding to 777000"
-    این دقیقاً چیزی بود که باعث میشد صبر ۹۰ ثانیه اصلاً شروع نشه.
+    منبع کد تأیید سروش‌پلاس، اکانت/ربات @VerificationCodes هست (یوزرنیم
+    معمولی تلگرام) — نه ۷۷۷۰۰۰ (حساب رسمی Service Notifications خود
+    تلگرام). این تابع هر دو حالت رو پشتیبانی میکنه:
 
-    تلگرام برای همین اکانت خاص access_hash=0 رو رسمی مجاز کرده، پس به‌جای
-    resolve کردن معمولی، مستقیم یه InputPeerUser با همون آیدی میسازیم.
+      • اگه TG_VERIFICATION_BOT یه عدد خالص باشه (مثل "777000")،
+        یعنی منظور همون اکانت ویژه‌ی تلگرامه که resolve کردنش با
+        یوزرنیم معمولی کار نمیکنه (چون یوزرنیم نداره) و باید
+        InputPeerUser با access_hash=0 ساخته بشه (تلگرام این دسترسی
+        ویژه رو فقط برای همین اکانت خاص مجاز کرده).
+
+      • اگه یوزرنیم باشه (مثل "@VerificationCodes" که الان پیش‌فرضه)،
+        همون رشته رو برمیگردونیم و Telethon با resolve معمولی
+        (ResolveUsernameRequest) پیداش میکنه — دقیقاً مثل resolve کردن
+        هر یوزرنیم عمومی دیگه‌ای توی تلگرام.
     """
     global _cached_verification_peer
     if _cached_verification_peer is not None:
         return _cached_verification_peer
-    from telethon.tl.types import InputPeerUser, PeerUser
+    from telethon.tl.types import InputPeerUser
     try:
         uid = int(TG_VERIFICATION_BOT)
         _cached_verification_peer = InputPeerUser(uid, 0)
     except ValueError:
-        # اگه یه یوزرنیم واقعی (غیرعددی) توی env ست شده بود، همونو بده
+        # یوزرنیم معمولی (مثل @VerificationCodes) — همونو بده تا
+        # Telethon خودش با resolve عادی پیداش کنه
         _cached_verification_peer = TG_VERIFICATION_BOT
     return _cached_verification_peer
 
@@ -1034,14 +1039,28 @@ async def _read_tg_code_detailed(
             )
 
         deadline = time.monotonic() + timeout
-        code_re  = re.compile(r"\b(\d{4,7})\b")
+        # پیام سروش‌پلاس دقیقاً این شکلیه: Your code is `782011`
+        # اول دنبال عدد داخل بک‌تیک می‌گردیم (دقیق‌تره و با عددهای
+        # احتمالی دیگه‌ی توی متن اشتباه گرفته نمیشه)، اگه نبود به حالت
+        # عمومی‌تر (هر رشته‌ی ۴ تا ۷ رقمی) برمی‌گردیم.
+        code_re_strict = re.compile(r"`(\d{4,8})`")
+        code_re_loose  = re.compile(r"\b(\d{4,8})\b")
+
+        def _extract_code(text: str) -> Optional[str]:
+            if not text:
+                return None
+            m = code_re_strict.search(text)
+            if m:
+                return m.group(1)
+            m = code_re_loose.search(text)
+            return m.group(1) if m else None
 
         try:
             if last_known_id == 0:
                 async for msg in client.iter_messages(_verification_peer(), limit=1):
                     last_known_id = msg.id
         except Exception as e:
-            return CodeResult(error=f"خوندن پیام‌های اولیه‌ی 777000 fail شد: {e}",
+            return CodeResult(error=f"خوندن پیام‌های اولیه‌ی {TG_VERIFICATION_BOT} fail شد: {e}",
                                elapsed_sec=time.monotonic() - t0)
 
         poll_errors = 0
@@ -1051,9 +1070,9 @@ async def _read_tg_code_detailed(
                 async for msg in client.iter_messages(_verification_peer(), limit=5):
                     if msg.id <= last_known_id:
                         continue
-                    m = code_re.search(msg.text or "")
-                    if m:
-                        return CodeResult(code=m.group(1), elapsed_sec=time.monotonic() - t0)
+                    code = _extract_code(msg.text or "")
+                    if code:
+                        return CodeResult(code=code, elapsed_sec=time.monotonic() - t0)
             except Exception as e:
                 # یه polling تکی fail شد — بیخیالش شو و دوباره تلاش کن،
                 # ولی اگه پشت‌سرهم زیاد fail شد یعنی یه مشکل واقعیه
