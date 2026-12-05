@@ -118,9 +118,15 @@ create table if not exists splus_orders (
   amount        bigint not null,
   status        text default 'pending_payment',
   receipt_file_id text,
+  is_photo      bool default false,
+  admin_msgs    jsonb default '{}'::jsonb,
   created_at    timestamptz default now(),
   confirmed_at  timestamptz
 );
+
+-- اگه جدول از قبل بدون این ستون‌ها ساخته شده، این خط‌ها اضافه‌شون میکنه:
+alter table splus_orders add column if not exists is_photo   bool default false;
+alter table splus_orders add column if not exists admin_msgs jsonb default '{}'::jsonb;
 
 create table if not exists splus_support_threads (
   id            bigserial primary key,
@@ -528,6 +534,13 @@ def _mark_sold(number_id: int, user_id: int):
     ).eq("id", number_id).execute()
 
 
+def _restore_number(number_id: int):
+    """شماره‌ی فروخته‌شده رو به حالت «نفروخته» برمیگردونه تا دوباره قابل‌خرید بشه."""
+    _sb().table("splus_virtual_numbers").update(
+        {"sold": False, "sold_to": None, "sold_at": None}
+    ).eq("id", number_id).execute()
+
+
 def _create_order(user_id: int, number_id: int, phone: str, amount: int) -> int:
     res = _sb().table("splus_orders").insert(
         {"user_id": user_id, "number_id": number_id, "phone": phone, "amount": amount}
@@ -766,6 +779,7 @@ class SPUpdate:
     callback_id: str
     message_id: str
     is_callback: bool
+    photo_file_id: str = ""   # اگه پیام شامل عکس (مثل فیش واریزی) باشه
 
 
 class SPlusClient:
@@ -831,17 +845,29 @@ class SPlusClient:
             sender = msg.get("from", {})
             if sender.get("is_bot"):
                 return None
+
+            # عکس (مثل فیش واریزی) توی فیلد "photo" میاد، نه "text".
+            # یه آرایه از سایزهای مختلف همون عکسه؛ آخری (بزرگ‌ترین) رو برمیداریم.
+            photo_file_id = ""
+            photos = msg.get("photo")
+            if photos:
+                photo_file_id = photos[-1].get("file_id", "")
+
+            # پیام‌های عکس‌دار متن‌شون توی "caption" میاد نه "text"
+            text = msg.get("text", "") or msg.get("caption", "")
+
             return SPUpdate(
                 update_id    = raw.get("update_id", 0),
                 chat_id      = str(msg.get("chat", {}).get("id", "")),
                 user_id      = str(sender.get("id", "")),
                 first_name   = sender.get("first_name", ""),
                 username     = sender.get("username", ""),
-                text         = msg.get("text", ""),
+                text         = text,
                 callback_data= "",
                 callback_id  = "",
                 message_id   = str(msg.get("message_id", "")),
                 is_callback  = False,
+                photo_file_id= photo_file_id,
             )
         return None
 
@@ -867,6 +893,78 @@ class SPlusClient:
         except Exception as e:
             log.warning("splus send error: %s", e)
         return None
+
+    async def send_photo(
+        self, chat_id: str, photo_file_id: str, caption: str = "",
+        reply_markup: Optional[Dict] = None, parse_mode: str = "Markdown",
+    ) -> Optional[str]:
+        """عکس رو با همون file_id (بدون آپلود دوباره) به یه چت دیگه می‌فرسته."""
+        sess = await self._sess()
+        payload: Dict[str, Any] = {
+            "chat_id": chat_id,
+            "photo":   photo_file_id,
+            "caption": caption,
+            "parse_mode": parse_mode,
+        }
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        try:
+            async with sess.post(self._url("sendPhoto"), json=payload) as r:
+                data = await r.json(content_type=None)
+                if data.get("ok"):
+                    return str(data["result"].get("message_id", ""))
+                log.warning("splus sendPhoto rejected (chat_id=%s): %s", chat_id, data)
+        except Exception as e:
+            log.warning("splus send_photo error: %s", e)
+        return None
+
+    async def edit_caption(
+        self, chat_id: str, message_id: str, caption: str,
+        reply_markup: Optional[Dict] = None, parse_mode: str = "Markdown",
+    ) -> bool:
+        """کپشن یه پیام عکس‌دار رو ادیت میکنه (برای تغییر وضعیت فیش به تأیید/رد)."""
+        sess = await self._sess()
+        payload: Dict[str, Any] = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "caption": caption,
+            "parse_mode": parse_mode,
+        }
+        # همیشه reply_markup رو می‌فرستیم (حتی خالی) تا دکمه‌های قبلی
+        # حذف/جایگزین بشن؛ وگرنه ممکنه دکمه‌های کهنه (مثل ✅ تأیید) باقی بمونن.
+        payload["reply_markup"] = reply_markup or {"inline_keyboard": []}
+        try:
+            async with sess.post(self._url("editMessageCaption"), json=payload) as r:
+                data = await r.json(content_type=None)
+                if data.get("ok"):
+                    return True
+                log.warning("splus editMessageCaption rejected (chat_id=%s): %s", chat_id, data)
+        except Exception as e:
+            log.warning("splus edit_caption error: %s", e)
+        return False
+
+    async def edit_text(
+        self, chat_id: str, message_id: str, text: str,
+        reply_markup: Optional[Dict] = None, parse_mode: str = "Markdown",
+    ) -> bool:
+        """متن یه پیام متنی (نه عکسی) رو ادیت میکنه."""
+        sess = await self._sess()
+        payload: Dict[str, Any] = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "text": text,
+            "parse_mode": parse_mode,
+        }
+        payload["reply_markup"] = reply_markup or {"inline_keyboard": []}
+        try:
+            async with sess.post(self._url("editMessageText"), json=payload) as r:
+                data = await r.json(content_type=None)
+                if data.get("ok"):
+                    return True
+                log.warning("splus editMessageText rejected (chat_id=%s): %s", chat_id, data)
+        except Exception as e:
+            log.warning("splus edit_text error: %s", e)
+        return False
 
     async def answer_cb(self, callback_id: str, text: str = ""):
         sess = await self._sess()
@@ -1213,6 +1311,8 @@ OWNER_MENU_KB = _reply_kb(
     "💳 تنظیم کارت",
     "🌍 تنظیم قیمت کشورها",
     "🔄 Sync شماره‌ها از Accounts",
+    "📢 پیام عمومی",
+    "♻️ بازگردوندن شماره فروخته‌شده",
     "🔙 بازگشت به پنل کاربر",
 )
 
@@ -1273,6 +1373,9 @@ class SPlusBot:
             return
         if sess.state == "owner_reply":
             await self._handle_owner_reply(upd, sess)
+            return
+        if sess.state == "awaiting_broadcast":
+            await self._handle_broadcast_input(upd, sess)
             return
 
         if txt in ("/start", "start"):
@@ -1408,6 +1511,10 @@ class SPlusBot:
             await self._owner_sync_now(upd)
             return
 
+        if d.startswith("restore_number:"):
+            await self._owner_restore_number(upd, int(d.split(":", 1)[1]))
+            return
+
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     # PURCHASE FLOW
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1523,35 +1630,107 @@ class SPlusBot:
             _inline(("❌ انصراف", "back_menu")),
         )
 
+    @staticmethod
+    def _buyer_line(upd: SPUpdate) -> str:
+        """یه خط استاندارد شامل اسم + یوزرنیم + آیدی خریدار میسازه."""
+        uname = f"@{upd.username}" if upd.username else "_(بدون یوزرنیم)_"
+        return f"{upd.first_name} — {uname} — `{upd.user_id}`"
+
     async def _receipt_text_handler(self, upd: SPUpdate, sess: UserSession):
-        cid   = upd.chat_id
-        txt   = upd.text.strip()
+        """
+        ✅ هم عکس فیش (حالت عادی) و هم فالبک متنی رو پشتیبانی میکنه.
+        ✅ یوزرنیم خریدار توی پیام ادمین میاد.
+        ✅ message_id هر کپی که به هر ادمین فرستاده میشه ذخیره میشه تا
+           بعداً (موقع تأیید/رد) بشه همون پیام رو ادیت کرد.
+        """
+        cid        = upd.chat_id
+        has_photo  = bool(upd.photo_file_id)
+        txt        = upd.text.strip()
+
         order = await asyncio.to_thread(_get_order, sess.order_id)
         if not order:
             _reset(upd.user_id)
             return
 
-        await asyncio.to_thread(_update_order, sess.order_id, status="pending_confirm", receipt_file_id=txt[:500])
+        if not has_photo and not txt:
+            await self._send(cid, "📎 لطفاً عکس فیش واریزی رو ارسال کن (یا در صورت نیاز، به‌صورت متنی توضیح بده).")
+            return
+
+        await asyncio.to_thread(
+            _update_order, sess.order_id,
+            status="pending_confirm",
+            receipt_file_id=(upd.photo_file_id if has_photo else txt[:500]),
+            is_photo=has_photo,
+        )
 
         num = await asyncio.to_thread(_get_number, order["number_id"])
+        buyer_line = self._buyer_line(upd)
+        caption = (
+            f"📥 *فیش واریزی جدید*\n\n"
+            f"سفارش: #{sess.order_id}\n"
+            f"خریدار: {buyer_line}\n"
+            f"شماره: `{num['phone'] if num else '—'}`\n"
+            f"مبلغ: {order['amount']:,} تومان"
+        )
+        if not has_photo:
+            caption += f"\n\nمتن فیش:\n{txt[:300]}"
+
+        admin_msgs: Dict[str, str] = {}
         for admin_id in SUPPORT_IDS:
             kb = _inline_grid([
                 (f"✅ تأیید سفارش #{sess.order_id}", f"confirm_order:{sess.order_id}"),
                 (f"❌ رد سفارش #{sess.order_id}",    f"reject_order:{sess.order_id}"),
             ], cols=1)
-            await self.sp.send(
-                str(admin_id),
-                f"📥 *فیش واریزی جدید*\n\n"
-                f"سفارش: #{sess.order_id}\n"
-                f"کاربر: {upd.first_name} (`{upd.user_id}`)\n"
-                f"شماره: `{num['phone'] if num else '—'}`\n"
-                f"مبلغ: {order['amount']:,} تومان\n\n"
-                f"فیش:\n{txt[:300]}",
-                kb,
-            )
+            if has_photo:
+                mid = await self.sp.send_photo(str(admin_id), upd.photo_file_id, caption, kb)
+            else:
+                mid = await self.sp.send(str(admin_id), caption, kb)
+            if mid:
+                admin_msgs[str(admin_id)] = mid
+
+        await asyncio.to_thread(_update_order, sess.order_id, admin_msgs=admin_msgs)
 
         sess.state = "idle"
         await self._send(cid, "✅ فیش دریافت شد. منتظر تأیید پشتیبانی باشید.")
+
+    async def _mark_receipt_messages(self, upd: SPUpdate, order: Dict, status_line: str):
+        """
+        پیام فیشی که قبلاً به هر ادمین فرستاده شده بود رو ادیت میکنه و
+        وضعیت (تأیید/رد) رو بهش اضافه میکنه + دکمه‌ها رو حذف میکنه، به‌جای
+        اینکه یه پیام جدید جدا بفرسته.
+
+        اگه این سفارش به هر دلیلی (مثلاً سفارش‌های قدیمی‌تر یا شارژ کیف‌پول)
+        پیام فیش ذخیره‌شده نداشته باشه، به‌جاش یه پیام ساده‌ی تأییدیه فقط
+        برای همون ادمینی که دکمه رو زده می‌فرستیم تا بی‌جواب نمونه.
+        """
+        admin_msgs: Dict[str, str] = order.get("admin_msgs") or {}
+        if not admin_msgs:
+            await self._send(upd.chat_id, f"سفارش #{order['id']}:\n{status_line}")
+            return
+
+        is_photo = order.get("is_photo", False)
+        base_caption = (
+            f"📥 *فیش واریزی*\n\n"
+            f"سفارش: #{order['id']}\n"
+            f"مبلغ: {order['amount']:,} تومان\n\n"
+            f"{status_line}"
+        )
+        any_edited = False
+        for admin_id, msg_id in admin_msgs.items():
+            try:
+                ok = (
+                    await self.sp.edit_caption(admin_id, msg_id, base_caption)
+                    if is_photo else
+                    await self.sp.edit_text(admin_id, msg_id, base_caption)
+                )
+                any_edited = any_edited or ok
+            except Exception as e:
+                log.warning("edit receipt message failed (admin=%s, msg=%s): %s", admin_id, msg_id, e)
+
+        if not any_edited:
+            # ادیت هیچ‌کدوم موفق نشد (مثلاً پیام خیلی قدیمیه و دیگه قابل‌ادیت
+            # نیست) — حداقل به کسی که دکمه رو زده خبر بده
+            await self._send(upd.chat_id, f"سفارش #{order['id']}:\n{status_line}")
 
     async def _admin_confirm_order(self, upd: SPUpdate, order_id: int):
         if int(upd.user_id) not in SUPPORT_IDS:
@@ -1564,10 +1743,12 @@ class SPlusBot:
         await asyncio.to_thread(_update_order, order_id, status="confirmed")
         await asyncio.to_thread(_mark_sold, order["number_id"], order["user_id"])
 
+        who = f"@{upd.username}" if upd.username else upd.first_name
+        await self._mark_receipt_messages(upd, order, f"✅ *تأیید شد* توسط {who}")
+
         num = await asyncio.to_thread(_get_number, order["number_id"])
         fake_sess = UserSession(number_id=order["number_id"], country=num["country"] if num else "")
         await self._deliver_number(str(order["user_id"]), str(order["user_id"]), num, order_id, fake_sess)
-        await self._send(upd.chat_id, f"✅ سفارش #{order_id} تأیید و تحویل داده شد.")
 
     async def _admin_reject_order(self, upd: SPUpdate, order_id: int):
         if int(upd.user_id) not in SUPPORT_IDS:
@@ -1576,7 +1757,10 @@ class SPlusBot:
         if not order:
             return
         await asyncio.to_thread(_update_order, order_id, status="cancelled")
-        await self._send(upd.chat_id, f"❌ سفارش #{order_id} رد شد.")
+
+        who = f"@{upd.username}" if upd.username else upd.first_name
+        await self._mark_receipt_messages(upd, order, f"❌ *رد شد* توسط {who}")
+
         await self.sp.send(
             str(order["user_id"]),
             f"❌ متأسفانه سفارش شما (#{order_id}) تأیید نشد.\n"
@@ -1859,6 +2043,18 @@ class SPlusBot:
             await self._owner_sync_now(upd)
             return True
 
+        if txt == "📢 پیام عمومی":
+            sess.state = "awaiting_broadcast"
+            await self._send(
+                cid,
+                "📢 متن پیام عمومی رو بنویس (برای همه‌ی کاربرای ربات فرستاده میشه):",
+            )
+            return True
+
+        if txt == "♻️ بازگردوندن شماره فروخته‌شده":
+            await self._owner_restore_panel(cid)
+            return True
+
         return False
 
     async def _owner_sync_now(self, upd: SPUpdate):
@@ -1938,6 +2134,77 @@ class SPlusBot:
         except Exception as e:
             log.exception("owner_sync_now error")
             await self._send(cid, f"❌ خطا در sync:\n`{str(e)[:300]}`")
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # BROADCAST (پیام عمومی)
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    async def _handle_broadcast_input(self, upd: SPUpdate, sess: UserSession):
+        text = upd.text.strip()
+        if not text:
+            await self._send(upd.chat_id, "⚠️ پیام نمی‌تونه خالی باشه. دوباره بنویس:")
+            return
+
+        _reset(upd.user_id)
+        await self._send(upd.chat_id, "📤 در حال ارسال پیام به همه‌ی کاربرا...")
+
+        users = await asyncio.to_thread(_all_users)
+        sent, failed = 0, 0
+        for u in users:
+            uid = u.get("user_id")
+            if not uid:
+                continue
+            mid = await self.sp.send(str(uid), text)
+            if mid:
+                sent += 1
+            else:
+                failed += 1
+            # یه تأخیر کوچیک تا به rate-limit نخوریم
+            await asyncio.sleep(0.05)
+
+        await self._send(
+            upd.chat_id,
+            f"✅ پیام عمومی ارسال شد.\n\n"
+            f"✉️ موفق: {sent}\n"
+            f"❌ ناموفق: {failed}\n"
+            f"👥 کل کاربرا: {len(users)}",
+        )
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # RESTORE SOLD NUMBERS (بازگردوندن شماره‌ی فروخته‌شده)
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    async def _owner_restore_panel(self, cid: str):
+        nums = await asyncio.to_thread(_sold_numbers)
+        if not nums:
+            await self._send(cid, "📋 هیچ شماره‌ی فروخته‌شده‌ای برای بازگردوندن نیست.")
+            return
+
+        buttons = [
+            (f"♻️ {n['phone']} ({n['country']})", f"restore_number:{n['id']}")
+            for n in nums[:30]
+        ]
+        await self._send(
+            cid,
+            f"♻️ *بازگردوندن شماره‌ی فروخته‌شده*\n\n"
+            f"روی شماره‌ای که میخوای دوباره قابل‌فروش بشه کلیک کن "
+            f"({len(nums)} شماره‌ی فروخته‌شده، {min(len(nums),30)} تای اخیر نشون داده شده):",
+            _inline_grid(buttons, cols=1),
+        )
+
+    async def _owner_restore_number(self, upd: SPUpdate, number_id: int):
+        if int(upd.user_id) not in SUPPORT_IDS:
+            return
+        num = await asyncio.to_thread(_get_number, number_id)
+        if not num:
+            await self._send(upd.chat_id, "⚠️ این شماره پیدا نشد.")
+            return
+        await asyncio.to_thread(_restore_number, number_id)
+        await self._send(
+            upd.chat_id,
+            f"✅ شماره‌ی `{num['phone']}` ({num['country']}) به حالت «نفروخته» "
+            f"برگشت و الان توی فروشگاه دوباره قابل‌خریده.",
+        )
 
     async def _owner_countries_panel(self, cid: str):
         countries = await asyncio.to_thread(_get_all_countries_with_count)
