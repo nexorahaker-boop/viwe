@@ -438,16 +438,33 @@ def _accept_terms(user_id: int):
     _sb().table("splus_users").update({"accepted_terms": True}).eq("user_id", user_id).execute()
 
 
+def _count_available_by_country() -> Dict[str, int]:
+    """
+    به‌جای یه query جدا برای هر کشور (N+1 که باعث کندی میشد)، تمام
+    شماره‌های فروخته‌نشده رو با یه query میگیره و توی پایتون میشمره.
+    فقط ستون country رو میگیره (نه کل ردیف) تا سریع‌تر باشه.
+    """
+    res = (
+        _sb().table("splus_virtual_numbers")
+        .select("country")
+        .eq("sold", False)
+        .execute()
+    )
+    counts: Dict[str, int] = {}
+    for row in (res.data or []):
+        c = row.get("country", "")
+        counts[c] = counts.get(c, 0) + 1
+    return counts
+
+
 def _get_countries() -> List[Dict]:
     """فقط کشورهایی که شماره موجود (فروخته‌نشده) دارند + قیمت تنظیم‌شده."""
     res = _sb().table("splus_country_prices").select("*").order("country").execute()
     countries = res.data or []
+    counts = _count_available_by_country()
     result = []
     for c in countries:
-        avail = _sb().table("splus_virtual_numbers")\
-            .select("id", count="exact")\
-            .eq("country", c["country"]).eq("sold", False).execute()
-        cnt = avail.count if avail.count is not None else len(avail.data or [])
+        cnt = counts.get(c["country"], 0)
         if cnt > 0:
             c["available_count"] = cnt
             result.append(c)
@@ -458,13 +475,10 @@ def _get_all_countries_with_count() -> List[Dict]:
     """همه کشورها با تعداد شماره موجود (برای پنل ادمین)."""
     res = _sb().table("splus_country_prices").select("*").order("country").execute()
     countries = res.data or []
+    counts = _count_available_by_country()
     result = []
     for c in countries:
-        avail = _sb().table("splus_virtual_numbers")\
-            .select("id", count="exact")\
-            .eq("country", c["country"]).eq("sold", False).execute()
-        cnt = avail.count if avail.count is not None else len(avail.data or [])
-        c["available_count"] = cnt
+        c["available_count"] = counts.get(c["country"], 0)
         result.append(c)
     return result
 
@@ -664,6 +678,13 @@ def _sync_numbers_from_accounts() -> Dict[str, Any]:
     existing_res = _sb().table("splus_virtual_numbers").select("phone").execute()
     existing_phones = {r["phone"] for r in (existing_res.data or [])}
 
+    # ✅ PERF FIX: به‌جای یه select جدا برای هر شماره (که با ۸۵ تا شماره
+    # یعنی ۸۵ query اضافه، حتی برای کشورهای تکراری)، یه بار همه‌ی
+    # کشورهای موجود رو میگیریم و توی حافظه چک میکنیم. فقط وقتی کشوری
+    # واقعاً جدیده، یه insert میزنیم و به کش اضافه‌ش میکنیم.
+    known_countries_res = _sb().table("splus_country_prices").select("country").execute()
+    known_countries = {r["country"] for r in (known_countries_res.data or [])}
+
     added: Dict[str, int] = {}
     for acc in accounts:
         phone = acc.get("phone", "")
@@ -679,16 +700,15 @@ def _sync_numbers_from_accounts() -> Dict[str, Any]:
 
         country, flag = detect_country(phone)
         try:
-            # ✅ FIX: جدول splus_virtual_numbers یه foreign key روی
-            # country داره که به splus_country_prices.country وصله.
-            # پس باید اول مطمئن بشیم رکورد کشور وجود داره (یا بسازیمش)
-            # و بعد شماره رو insert کنیم — نه برعکس.
-            price_res = _sb().table("splus_country_prices")\
-                .select("country").eq("country", country).limit(1).execute()
-            if not price_res.data:
+            # جدول splus_virtual_numbers یه foreign key روی country داره
+            # که به splus_country_prices.country وصله، پس باید اول مطمئن
+            # بشیم رکورد کشور وجود داره (یا بسازیمش) و بعد شماره رو insert
+            # کنیم — ولی این چک رو فقط یه‌بار به‌ازای هر کشور انجام میدیم.
+            if country not in known_countries:
                 _sb().table("splus_country_prices").insert(
                     {"country": country, "price": 0, "flag": flag}
                 ).execute()
+                known_countries.add(country)
 
             _sb().table("splus_virtual_numbers").insert(
                 {"country": country, "phone": phone}
@@ -896,8 +916,142 @@ async def _get_last_msg_id(phone: str) -> int:
         await client.disconnect()
         return last_id
     except Exception as e:
-        log.debug("_get_last_msg_id(%s): %s", phone, e)
+        # قبلاً log.debug بود (یعنی توی لاگ‌های عادی دیده نمی‌شد) — اگه
+        # این مرحله fail بشه آخرش last_known_id=0 میشه که توسط
+        # _read_tg_code_detailed به‌صورت fallback دوباره تلاش میشه، ولی
+        # بهتره fail شدنش قابل‌دیدن باشه تا بی‌سروصدا رد نشه.
+        log.warning("_get_last_msg_id(%s) failed: %s", phone, e)
         return 0
+
+
+@dataclass
+class CodeResult:
+    code:          Optional[str] = None
+    error:         Optional[str] = None   # اگه fail شد، دقیقاً کجا و چرا
+    elapsed_sec:   float = 0.0
+    disconnected_by_pool: bool = False
+
+
+async def _read_tg_code_detailed(
+    phone: str,
+    timeout: int = CODE_WAIT_SEC,
+    last_known_id: int = 0,
+) -> CodeResult:
+    """
+    منتظر کد میمونه. last_known_id باید از _get_last_msg_id قبل
+    از تحویل شماره گرفته شده باشه تا race condition نداشته باشیم.
+
+    ✅ FIX: برخلاف نسخه‌ی قبلی که هر خطایی (اتصال، پراکسی، احراز هویت،
+    import ماژول) رو بی‌صدا می‌گرفت و فوری None برمی‌گردوند (در نتیجه
+    کاربر حس می‌کرد اصلاً صبر نکرد)، این نسخه هر مرحله رو جدا try میکنه
+    و دقیقاً گزارش میده کجا و با چه خطایی fail شده، به‌علاوه چند ثانیه
+    واقعاً طول کشیده.
+    """
+    t0 = time.monotonic()
+    phone_norm = _normalize_phone(phone)
+    client = None
+    try:
+        try:
+            from core.engine import make_client
+            from models.database import get_session, get_account
+        except Exception as e:
+            return CodeResult(error=f"import ماژول‌های core/models شکست خورد: {e}",
+                               elapsed_sec=time.monotonic() - t0)
+
+        try:
+            acc = await asyncio.to_thread(get_account, phone_norm)
+        except Exception as e:
+            return CodeResult(error=f"خطا در خوندن account از دیتابیس: {e}",
+                               elapsed_sec=time.monotonic() - t0)
+        if not acc:
+            return CodeResult(error=f"اکانتی با شماره {phone_norm} در جدول accounts پیدا نشد",
+                               elapsed_sec=time.monotonic() - t0)
+
+        try:
+            ss = await asyncio.to_thread(get_session, phone_norm)
+        except Exception as e:
+            return CodeResult(error=f"خطا در decrypt کردن session: {e}",
+                               elapsed_sec=time.monotonic() - t0)
+        if not ss:
+            return CodeResult(error="session این اکانت خالیه (session_encrypted ندارد)",
+                               elapsed_sec=time.monotonic() - t0)
+
+        try:
+            client = make_client(ss, phone=phone_norm)
+        except Exception as e:
+            return CodeResult(error=f"ساخت کلاینت تلگرام fail شد: {e}",
+                               elapsed_sec=time.monotonic() - t0)
+
+        try:
+            await asyncio.wait_for(client.connect(), timeout=15)
+        except asyncio.TimeoutError:
+            return CodeResult(
+                error="اتصال به تلگرام بیش از ۱۵ ثانیه طول کشید (timeout) — "
+                      "احتمالاً مشکل پراکسی یا شبکه",
+                elapsed_sec=time.monotonic() - t0,
+            )
+        except Exception as e:
+            return CodeResult(error=f"اتصال به تلگرام fail شد: {e}",
+                               elapsed_sec=time.monotonic() - t0)
+
+        try:
+            authorized = await client.is_user_authorized()
+        except Exception as e:
+            return CodeResult(error=f"چک احراز هویت fail شد: {e}",
+                               elapsed_sec=time.monotonic() - t0)
+        if not authorized:
+            return CodeResult(
+                error="این اکانت در تلگرام احراز هویت نشده (session منقضی/نامعتبره)",
+                elapsed_sec=time.monotonic() - t0,
+            )
+
+        deadline = time.monotonic() + timeout
+        code_re  = re.compile(r"\b(\d{4,7})\b")
+
+        try:
+            if last_known_id == 0:
+                async for msg in client.iter_messages(TG_VERIFICATION_BOT, limit=1):
+                    last_known_id = msg.id
+        except Exception as e:
+            return CodeResult(error=f"خوندن پیام‌های اولیه‌ی 777000 fail شد: {e}",
+                               elapsed_sec=time.monotonic() - t0)
+
+        poll_errors = 0
+        while time.monotonic() < deadline:
+            await asyncio.sleep(3)
+            try:
+                async for msg in client.iter_messages(TG_VERIFICATION_BOT, limit=5):
+                    if msg.id <= last_known_id:
+                        continue
+                    m = code_re.search(msg.text or "")
+                    if m:
+                        return CodeResult(code=m.group(1), elapsed_sec=time.monotonic() - t0)
+            except Exception as e:
+                # یه polling تکی fail شد — بیخیالش شو و دوباره تلاش کن،
+                # ولی اگه پشت‌سرهم زیاد fail شد یعنی یه مشکل واقعیه
+                poll_errors += 1
+                log.debug("poll error (%d) for %s: %s", poll_errors, phone_norm, e)
+                if poll_errors >= 5:
+                    return CodeResult(
+                        error=f"چک کردن پیام‌های جدید {poll_errors} بار پشت‌سرهم fail شد: {e}",
+                        elapsed_sec=time.monotonic() - t0,
+                    )
+
+        return CodeResult(
+            error=None,  # یعنی واقعاً ۹۰ ثانیه صبر کرد و چیزی نیومد (timeout واقعی)
+            elapsed_sec=time.monotonic() - t0,
+        )
+    except Exception as e:
+        log.exception("_read_tg_code_detailed unexpected error (%s)", phone_norm)
+        return CodeResult(error=f"خطای پیش‌بینی‌نشده: {e}", elapsed_sec=time.monotonic() - t0)
+    finally:
+        # اگه کلاینت واقعی (نه _BorrowedClient از pool) خودمون باز کردیم، ببندیمش.
+        # _BorrowedClient.disconnect() خودش no-op هست، پس صدا زدنش امنه.
+        if client is not None:
+            try:
+                await client.disconnect()
+            except Exception:
+                pass
 
 
 async def _read_tg_code(
@@ -905,55 +1059,9 @@ async def _read_tg_code(
     timeout: int = CODE_WAIT_SEC,
     last_known_id: int = 0,
 ) -> Optional[str]:
-    """
-    منتظر کد میمونه. last_known_id باید از _get_last_msg_id قبل
-    از تحویل شماره گرفته شده باشه تا race condition نداشته باشیم.
-    """
-    phone_norm = _normalize_phone(phone)
-    try:
-        from core.engine import make_client
-        from models.database import get_session, get_account
-
-        acc = await asyncio.to_thread(get_account, phone_norm)
-        if not acc:
-            log.warning("_read_tg_code: no account for %s", phone_norm)
-            return None
-
-        ss = await asyncio.to_thread(get_session, phone_norm)
-        if not ss:
-            log.warning("_read_tg_code: no session for %s", phone_norm)
-            return None
-
-        client = make_client(ss, phone=phone_norm)
-        await asyncio.wait_for(client.connect(), timeout=15)
-        if not await client.is_user_authorized():
-            await client.disconnect()
-            log.warning("_read_tg_code: %s unauthorized", phone_norm)
-            return None
-
-        deadline = time.monotonic() + timeout
-        code_re  = re.compile(r"\b(\d{4,7})\b")
-
-        # اگه last_known_id نداریم، الان بگیر (fallback)
-        if last_known_id == 0:
-            async for msg in client.iter_messages(TG_VERIFICATION_BOT, limit=1):
-                last_known_id = msg.id
-
-        while time.monotonic() < deadline:
-            await asyncio.sleep(3)
-            async for msg in client.iter_messages(TG_VERIFICATION_BOT, limit=5):
-                if msg.id <= last_known_id:
-                    continue
-                m = code_re.search(msg.text or "")
-                if m:
-                    await client.disconnect()
-                    return m.group(1)
-
-        await client.disconnect()
-        return None
-    except Exception as e:
-        log.warning("_read_tg_code error (%s): %s", phone_norm, e)
-        return None
+    """سازگاری با کدهای قبلی — فقط کد رو برمیگردونه (بدون جزئیات خطا)."""
+    r = await _read_tg_code_detailed(phone, timeout, last_known_id)
+    return r.code
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1271,8 +1379,8 @@ class SPlusBot:
         sess.number_id = number_id
         sess.country   = country
 
-        card_num  = _setting("splus_card_number")
-        card_name = _setting("splus_card_owner")
+        card_num  = await asyncio.to_thread(_setting, "splus_card_number")
+        card_name = await asyncio.to_thread(_setting, "splus_card_owner")
 
         kb_btns = [("💳 پرداخت کارت‌به‌کارت", "pay_card")]
         if balance >= price:
@@ -1411,24 +1519,61 @@ class SPlusBot:
 
     async def _start_code_wait(self, upd: SPUpdate, sess: UserSession):
         cid   = upd.chat_id
+        uid_i = int(upd.user_id)
         num   = await asyncio.to_thread(_get_number, sess.number_id) if sess.number_id else None
         phone = num["phone"] if num else ""
+
+        if not phone:
+            await self._send(cid, "⚠️ خطا: شماره‌ای برای این سفارش پیدا نشد.")
+            _reset(upd.user_id)
+            return
 
         # ✅ FIX: last_known_id از قبل ذخیره شده — race condition نداریم
         last_id = sess.extra.get("last_known_id", 0)
 
         await self._send(cid, f"⏳ منتظر کد برای شماره `{phone}` هستیم...\n_(حداکثر {CODE_WAIT_SEC} ثانیه)_")
-        code = await _read_tg_code(phone, CODE_WAIT_SEC, last_known_id=last_id)
+        result = await _read_tg_code_detailed(phone, CODE_WAIT_SEC, last_known_id=last_id)
 
-        if code:
+        if result.code:
             await self.sp.send(
                 cid,
-                f"✅ *کد ورود دریافت شد:*\n\n`{code}`\n\n"
+                f"✅ *کد ورود دریافت شد:*\n\n`{result.code}`\n\n"
                 f"⚠️ *مهم:* اگه کد رو از دست دادی، دیگه نمیتونی وارد کنی.\n\n"
                 f"بعد از ثبت‌نام در سروش‌پلاس دکمه زیر رو بزن:",
                 _inline(("✅ وارد شدم", "done_registration")),
             )
+        elif result.error:
+            # ❗️ fail واقعی (نه timeout طبیعی) — یعنی زودتر از ۹۰ ثانیه
+            # متوقف شده. علت دقیق رو به مالک/ادمین نشون میدیم تا دیگه
+            # لازم نباشه حدس بزنیم مشکل کجاست.
+            log.warning(
+                "code_wait failed for %s after %.1fs: %s",
+                phone, result.elapsed_sec, result.error,
+            )
+            user_msg = (
+                f"⚠️ مشکلی در دریافت کد پیش اومد (بعد از {result.elapsed_sec:.0f} ثانیه).\n"
+                f"صبر کن یا با پشتیبانی تماس بگیر."
+            )
+            await self.sp.send(
+                cid, user_msg,
+                _inline(
+                    ("📞 پشتیبانی", "back_menu"),
+                    ("✅ وارد شدم", "done_registration"),
+                ),
+            )
+            # به مالک/پشتیبانی جزئیات دقیق خطا رو بفرست تا مشکل رو ببینن
+            if uid_i not in SUPPORT_IDS:
+                for admin_id in SUPPORT_IDS:
+                    await self.sp.send(
+                        str(admin_id),
+                        f"🔴 *خطا در دریافت کد*\n\n"
+                        f"شماره: `{phone}`\n"
+                        f"زمان سپری‌شده: {result.elapsed_sec:.1f} ثانیه\n"
+                        f"علت: `{result.error}`",
+                    )
         else:
+            # result.error هم None هست و code هم None — یعنی واقعاً
+            # تمام ۹۰ ثانیه صبر کرد و کد نیومد (timeout واقعی و طبیعی)
             await self.sp.send(
                 cid,
                 f"⚠️ کد در {CODE_WAIT_SEC} ثانیه دریافت نشد.\n"
@@ -1470,8 +1615,8 @@ class SPlusBot:
         )
 
     async def _wallet_charge_step(self, upd: SPUpdate, sess: UserSession, amount: int):
-        card_num  = _setting("splus_card_number")
-        card_name = _setting("splus_card_owner")
+        card_num  = await asyncio.to_thread(_setting, "splus_card_number")
+        card_name = await asyncio.to_thread(_setting, "splus_card_owner")
         sess.state    = "awaiting_receipt"
         sess.extra    = {"wallet_charge": amount}
         sess.order_id = None
@@ -1657,10 +1802,14 @@ class SPlusBot:
                 report_lines += f"❌ خطا در ثبت (insert ناموفق): *{failed_n}*\n"
 
             if added:
-                lines = "\n".join(
-                    f"• {flag_for(c)} *{c}*: {n} شماره جدید"
-                    for c, n in sorted(added.items(), key=lambda x: -x[1])
-                )
+                def _format_added_lines():
+                    # flag_for ممکنه query بزنه، پس توی to_thread اجرا میشه
+                    # تا event loop اصلی ربات برای بقیه کاربرا بلاک نشه
+                    return "\n".join(
+                        f"• {flag_for(c)} *{c}*: {n} شماره جدید"
+                        for c, n in sorted(added.items(), key=lambda x: -x[1])
+                    )
+                lines = await asyncio.to_thread(_format_added_lines)
                 report_lines += (
                     f"\n{lines}\n\n"
                     f"⚠️ کشورهایی که قیمت ندارند با 0 تومان اضافه شدند.\n"
@@ -1791,16 +1940,20 @@ class SPlusBot:
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 def flag_for(country: str) -> str:
-    """پرچم یه کشور رو از دیتابیس یا پیش‌شماره‌ها برمیگردونه."""
+    """
+    پرچم یه کشور رو برمیگردونه.
+    ✅ PERF: اول لیست محلی (بدون network) چک میشه که سریع‌تره؛
+    فقط اگه توی لیست محلی نبود (کشور نامتعارف) سراغ دیتابیس میره.
+    """
+    for _, cname, cflag in _COUNTRY_PREFIX_MAP:
+        if cname == country:
+            return cflag
     try:
         res = _sb().table("splus_country_prices").select("flag").eq("country", country).limit(1).execute()
         if res.data and res.data[0].get("flag"):
             return res.data[0]["flag"]
     except Exception:
         pass
-    for _, cname, cflag in _COUNTRY_PREFIX_MAP:
-        if cname == country:
-            return cflag
     return "🌐"
 
 
