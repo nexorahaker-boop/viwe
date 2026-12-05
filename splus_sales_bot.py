@@ -895,42 +895,76 @@ def _normalize_phone(phone: str) -> str:
     return p
 
 
-_cached_verification_peer = None
+# آیدی عددی شناخته‌شده‌ی اکانت Verification Codes (برای fallback
+# جست‌وجو توی دیالوگ‌ها وقتی resolve با یوزرنیم جواب نده)
+_VERIFICATION_NUMERIC_ID = 489000
 
-def _verification_peer():
+# آیدی‌های خاص تلگرام که با access_hash=0 قابل‌دسترسین (فقط همین چندتا،
+# نه هر بات دلخواه). 777000 = Service Notifications رسمی تلگرام.
+_ZERO_HASH_SPECIAL_IDS = {777000}
+
+
+async def _resolve_verification_entity(client):
     """
-    منبع کد تأیید سروش‌پلاس، اکانت/ربات @VerificationCodes هست (یوزرنیم
-    معمولی تلگرام) — نه ۷۷۷۰۰۰ (حساب رسمی Service Notifications خود
-    تلگرام). این تابع هر دو حالت رو پشتیبانی میکنه:
+    منبع کد تأیید سروش‌پلاس، بات @VerificationCodes (آیدی عددی 489000)
+    هست — یه بات معمولیه، نه اکانت ویژه‌ی تلگرام مثل 777000. برای
+    بات‌های معمولی نمیشه با access_hash=0 بهشون وصل شد (اون ترفند فقط
+    برای چندتا اکانت خاص تلگرام مجازه)، پس باید واقعاً resolve بشه.
 
-      • اگه TG_VERIFICATION_BOT یه عدد خالص باشه (مثل "777000")،
-        یعنی منظور همون اکانت ویژه‌ی تلگرامه که resolve کردنش با
-        یوزرنیم معمولی کار نمیکنه (چون یوزرنیم نداره) و باید
-        InputPeerUser با access_hash=0 ساخته بشه (تلگرام این دسترسی
-        ویژه رو فقط برای همین اکانت خاص مجاز کرده).
-
-      • اگه یوزرنیم باشه (مثل "@VerificationCodes" که الان پیش‌فرضه)،
-        همون رشته رو برمیگردونیم و Telethon با resolve معمولی
-        (ResolveUsernameRequest) پیداش میکنه — دقیقاً مثل resolve کردن
-        هر یوزرنیم عمومی دیگه‌ای توی تلگرام.
+    سه لایه تلاش می‌کنیم:
+      ۱. اگه TG_VERIFICATION_BOT یه آیدی عددی خاص (مثل 777000) باشه،
+         مستقیم با InputPeerUser(id, 0) میسازیمش.
+      ۲. وگرنه (مثل یوزرنیم @VerificationCodes) با resolve معمولی
+         یوزرنیم تلگرام (client.get_entity) پیداش می‌کنیم — این همون
+         کاریه که برای هر بات/اکانت عمومی دیگه هم انجام میشه.
+      ۳. اگه مرحله‌ی ۲ fail شد (مثلاً یوزرنیم عوض شده یا موقتاً در
+         دسترس نیست)، توی دیالوگ‌های همین اکانت می‌گردیم دنبال آیدی
+         عددی 489000 — چون این بات قبلاً به این اکانت پیام داده، باید
+         توی لیست چت‌هاش با access_hash معتبر باشه.
     """
-    global _cached_verification_peer
-    if _cached_verification_peer is not None:
-        return _cached_verification_peer
     from telethon.tl.types import InputPeerUser
+
+    # لایه‌ی ۱: آیدی عددی خاص تلگرام
     try:
         uid = int(TG_VERIFICATION_BOT)
-        _cached_verification_peer = InputPeerUser(uid, 0)
+        if uid in _ZERO_HASH_SPECIAL_IDS:
+            return InputPeerUser(uid, 0)
     except ValueError:
-        # یوزرنیم معمولی (مثل @VerificationCodes) — همونو بده تا
-        # Telethon خودش با resolve عادی پیداش کنه
-        _cached_verification_peer = TG_VERIFICATION_BOT
-    return _cached_verification_peer
+        uid = None
+
+    # لایه‌ی ۲: resolve با یوزرنیم معمولی
+    username = TG_VERIFICATION_BOT.lstrip("@").strip()
+    if username and not username.isdigit():
+        try:
+            return await client.get_entity(username)
+        except Exception as e_username:
+            last_err = e_username
+    else:
+        last_err = ValueError(f"TG_VERIFICATION_BOT='{TG_VERIFICATION_BOT}' نه یوزرنیمه نه آیدی خاص")
+
+    # لایه‌ی ۳: گشتن توی دیالوگ‌های اکانت دنبال آیدی عددی شناخته‌شده
+    try:
+        async for d in client.iter_dialogs(limit=200):
+            if d.id == _VERIFICATION_NUMERIC_ID:
+                return d.entity
+            name = (d.name or "") + (getattr(d.entity, "username", "") or "")
+            if "VerificationCodes" in name or "Verification Codes" in name:
+                return d.entity
+    except Exception as e_dialogs:
+        raise RuntimeError(
+            f"نه با یوزرنیم resolve شد ({last_err}) نه توی دیالوگ‌ها پیدا شد ({e_dialogs})"
+        )
+
+    raise RuntimeError(
+        f"نه resolve با یوزرنیم کار کرد ({last_err}) نه توی دیالوگ‌های این "
+        f"اکانت، بات/آیدی {_VERIFICATION_NUMERIC_ID} پیدا شد — یعنی این "
+        f"اکانت تلگرام هیچ‌وقت از این بات پیام نگرفته."
+    )
 
 
 async def _get_last_msg_id(phone: str) -> int:
     """
-    آخرین ID پیام 777000 رو قبل از شروع خرید میگیره.
+    آخرین ID پیام بات Verification Codes رو قبل از شروع خرید میگیره.
     این برای جلوگیری از باگ race condition استفاده میشه.
     """
     phone_norm = _normalize_phone(phone)
@@ -943,8 +977,9 @@ async def _get_last_msg_id(phone: str) -> int:
             return 0
         client = make_client(ss, phone=phone_norm)
         await asyncio.wait_for(client.connect(), timeout=10)
+        entity = await _resolve_verification_entity(client)
         last_id = 0
-        async for msg in client.iter_messages(_verification_peer(), limit=1):
+        async for msg in client.iter_messages(entity, limit=1):
             last_id = msg.id
         await client.disconnect()
         return last_id
@@ -1056,8 +1091,16 @@ async def _read_tg_code_detailed(
             return m.group(1) if m else None
 
         try:
+            entity = await _resolve_verification_entity(client)
+        except Exception as e:
+            return CodeResult(
+                error=f"پیدا کردن اکانت {TG_VERIFICATION_BOT} (ارسال‌کننده‌ی کد) fail شد: {e}",
+                elapsed_sec=time.monotonic() - t0,
+            )
+
+        try:
             if last_known_id == 0:
-                async for msg in client.iter_messages(_verification_peer(), limit=1):
+                async for msg in client.iter_messages(entity, limit=1):
                     last_known_id = msg.id
         except Exception as e:
             return CodeResult(error=f"خوندن پیام‌های اولیه‌ی {TG_VERIFICATION_BOT} fail شد: {e}",
@@ -1067,7 +1110,7 @@ async def _read_tg_code_detailed(
         while time.monotonic() < deadline:
             await asyncio.sleep(3)
             try:
-                async for msg in client.iter_messages(_verification_peer(), limit=5):
+                async for msg in client.iter_messages(entity, limit=5):
                     if msg.id <= last_known_id:
                         continue
                     code = _extract_code(msg.text or "")
