@@ -679,17 +679,22 @@ def _sync_numbers_from_accounts() -> Dict[str, Any]:
 
         country, flag = detect_country(phone)
         try:
-            _sb().table("splus_virtual_numbers").insert(
-                {"country": country, "phone": phone}
-            ).execute()
-            existing_phones.add(phone)
-            added[country] = added.get(country, 0) + 1
+            # ✅ FIX: جدول splus_virtual_numbers یه foreign key روی
+            # country داره که به splus_country_prices.country وصله.
+            # پس باید اول مطمئن بشیم رکورد کشور وجود داره (یا بسازیمش)
+            # و بعد شماره رو insert کنیم — نه برعکس.
             price_res = _sb().table("splus_country_prices")\
                 .select("country").eq("country", country).limit(1).execute()
             if not price_res.data:
                 _sb().table("splus_country_prices").insert(
                     {"country": country, "price": 0, "flag": flag}
                 ).execute()
+
+            _sb().table("splus_virtual_numbers").insert(
+                {"country": country, "phone": phone}
+            ).execute()
+            existing_phones.add(phone)
+            added[country] = added.get(country, 0) + 1
         except Exception as e:
             # ❗️ دیگه خطا رو قورت نمیدیم — ثبتش میکنیم تا توی گزارش دیده بشه
             report["insert_failed"] += 1
@@ -1668,12 +1673,11 @@ class SPlusBot:
                     f"\n\n🔴 *این {failed_n} شماره insert نشدن — علت:*\n"
                     f"{ex_txt}\n\n"
                     f"آخرین خطای کامل:\n`{last_err}`\n\n"
-                    f"این معمولاً یعنی دسترسی نوشتن (RLS) روی جدول "
-                    f"`splus_virtual_numbers` یا `splus_country_prices` در "
-                    f"Supabase بسته‌ست، یا جدول‌ها هنوز ساخته نشدن. SQL ساخت "
-                    f"جدول‌ها رو از ابتدای فایل `splus_sales_bot.py` "
-                    f"(متغیر `SUPABASE_SQL`) اجرا کن و RLS رو برای این دو "
-                    f"جدول غیرفعال کن یا پالیسی مناسب بذار."
+                    f"دلایل محتمل: محدودیت RLS روی جدول‌های `splus_virtual_numbers` "
+                    f"یا `splus_country_prices`، نبودِ خود جدول‌ها (SQL متغیر "
+                    f"`SUPABASE_SQL` رو اجرا کن)، یا تضاد foreign key/unique "
+                    f"constraint. متن بالا رو بخون — معمولاً دقیقاً میگه کدوم "
+                    f"جدول و کدوم ستون مشکل داره."
                 )
             elif total_acc > 0 and iran_n == total_acc:
                 report_lines += (
