@@ -143,6 +143,20 @@ insert into settings(key,value) values
   ('splus_card_number',''),
   ('splus_card_owner','')
 on conflict(key) do nothing;
+
+-- ⚠️ مهم: Supabase به‌صورت پیش‌فرض روی جدول‌های جدید RLS (Row Level
+-- Security) رو فعال میکنه. اگه برای این جدول‌ها policy نذاری، حتی با
+-- service_role key هم ممکنه insert/select رد بشه و بی‌صدا fail کنه.
+-- چون این ربات از همون service key پروژه اصلی استفاده میکنه و از سمت
+-- سرور کار میکنه (نه کلاینت عمومی)، RLS رو برای این جدول‌های جدید
+-- غیرفعال کن:
+
+alter table splus_users              disable row level security;
+alter table splus_country_prices     disable row level security;
+alter table splus_virtual_numbers    disable row level security;
+alter table splus_orders             disable row level security;
+alter table splus_support_threads    disable row level security;
+alter table splus_wallet_txns        disable row level security;
 """
 
 
@@ -631,6 +645,9 @@ def _sync_numbers_from_accounts() -> Dict[str, Any]:
         "already_existed": 0,
         "added":           {},
         "added_total":     0,
+        "insert_failed":   0,
+        "last_error":      "",
+        "failed_examples": [],
     }
 
     try:
@@ -674,13 +691,24 @@ def _sync_numbers_from_accounts() -> Dict[str, Any]:
                     {"country": country, "price": 0, "flag": flag}
                 ).execute()
         except Exception as e:
-            log.debug("sync insert %s: %s", phone, e)
+            # ❗️ دیگه خطا رو قورت نمیدیم — ثبتش میکنیم تا توی گزارش دیده بشه
+            report["insert_failed"] += 1
+            err_txt = str(e)
+            report["last_error"] = err_txt[:300]
+            if len(report["failed_examples"]) < 3:
+                report["failed_examples"].append(f"{phone}: {err_txt[:150]}")
+            log.warning("sync insert failed for %s: %s", phone, err_txt)
 
     report["added"] = added
     report["added_total"] = sum(added.values())
 
     if added:
         log.info("sync: %d شماره جدید اضافه شد — %s", report["added_total"], added)
+    if report["insert_failed"]:
+        log.warning(
+            "sync: %d شماره insert نشد — آخرین خطا: %s",
+            report["insert_failed"], report["last_error"],
+        )
     return report
 
 
@@ -1606,6 +1634,9 @@ class SPlusBot:
             iran_n      = r.get("iran_filtered", 0)
             exist_n     = r.get("already_existed", 0)
             nophone_n   = r.get("no_phone", 0)
+            failed_n    = r.get("insert_failed", 0)
+            last_err    = r.get("last_error", "")
+            examples    = r.get("failed_examples", [])
 
             report_lines = (
                 f"📊 *گزارش Sync*\n"
@@ -1617,6 +1648,8 @@ class SPlusBot:
             if nophone_n:
                 report_lines += f"⚠️ بدون شماره (نامعتبر): *{nophone_n}*\n"
             report_lines += f"🆕 تازه اضافه‌شده: *{added_total}*\n"
+            if failed_n:
+                report_lines += f"❌ خطا در ثبت (insert ناموفق): *{failed_n}*\n"
 
             if added:
                 lines = "\n".join(
@@ -1627,6 +1660,20 @@ class SPlusBot:
                     f"\n{lines}\n\n"
                     f"⚠️ کشورهایی که قیمت ندارند با 0 تومان اضافه شدند.\n"
                     f"از «🌍 تنظیم قیمت کشورها» قیمت‌گذاری کن."
+                )
+
+            if failed_n:
+                ex_txt = "\n".join(f"  `{e}`" for e in examples)
+                report_lines += (
+                    f"\n\n🔴 *این {failed_n} شماره insert نشدن — علت:*\n"
+                    f"{ex_txt}\n\n"
+                    f"آخرین خطای کامل:\n`{last_err}`\n\n"
+                    f"این معمولاً یعنی دسترسی نوشتن (RLS) روی جدول "
+                    f"`splus_virtual_numbers` یا `splus_country_prices` در "
+                    f"Supabase بسته‌ست، یا جدول‌ها هنوز ساخته نشدن. SQL ساخت "
+                    f"جدول‌ها رو از ابتدای فایل `splus_sales_bot.py` "
+                    f"(متغیر `SUPABASE_SQL`) اجرا کن و RLS رو برای این دو "
+                    f"جدول غیرفعال کن یا پالیسی مناسب بذار."
                 )
             elif total_acc > 0 and iran_n == total_acc:
                 report_lines += (
@@ -1641,7 +1688,7 @@ class SPlusBot:
                     f"\n\n⚠️ هیچ اکانتی با session معتبر در جدول accounts پیدا نشد. "
                     f"مطمئن شو ربات ویو به همون دیتابیس (Supabase) وصله که این ربات هم بهش وصله."
                 )
-            else:
+            elif not added and not failed_n:
                 report_lines += "\n\n✅ همه چیز از قبل sync شده بود."
 
             await self._send(cid, report_lines)
