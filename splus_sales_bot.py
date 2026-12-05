@@ -895,6 +895,34 @@ def _normalize_phone(phone: str) -> str:
     return p
 
 
+_cached_verification_peer = None
+
+def _verification_peer():
+    """
+    ✅ FIX مهم: ۷۷۷۰۰۰ حساب رسمی سرویس تلگرام برای ارسال کدهای تأیید
+    (Service Notifications) هست. اگه رشته‌ی خام "777000" رو مستقیم به
+    Telethon بدیم، اون فکر میکنه یه یوزرنیمه (مثل username معمولی)،
+    سعی میکنه با ResolveUsernameRequest پیداش کنه، و چون "777000" یه
+    یوزرنیم معتبر نیست فوری (در کسری از ثانیه) خطای زیر میده:
+        "Cannot find any entity corresponding to 777000"
+    این دقیقاً چیزی بود که باعث میشد صبر ۹۰ ثانیه اصلاً شروع نشه.
+
+    تلگرام برای همین اکانت خاص access_hash=0 رو رسمی مجاز کرده، پس به‌جای
+    resolve کردن معمولی، مستقیم یه InputPeerUser با همون آیدی میسازیم.
+    """
+    global _cached_verification_peer
+    if _cached_verification_peer is not None:
+        return _cached_verification_peer
+    from telethon.tl.types import InputPeerUser, PeerUser
+    try:
+        uid = int(TG_VERIFICATION_BOT)
+        _cached_verification_peer = InputPeerUser(uid, 0)
+    except ValueError:
+        # اگه یه یوزرنیم واقعی (غیرعددی) توی env ست شده بود، همونو بده
+        _cached_verification_peer = TG_VERIFICATION_BOT
+    return _cached_verification_peer
+
+
 async def _get_last_msg_id(phone: str) -> int:
     """
     آخرین ID پیام 777000 رو قبل از شروع خرید میگیره.
@@ -911,7 +939,7 @@ async def _get_last_msg_id(phone: str) -> int:
         client = make_client(ss, phone=phone_norm)
         await asyncio.wait_for(client.connect(), timeout=10)
         last_id = 0
-        async for msg in client.iter_messages(TG_VERIFICATION_BOT, limit=1):
+        async for msg in client.iter_messages(_verification_peer(), limit=1):
             last_id = msg.id
         await client.disconnect()
         return last_id
@@ -1010,7 +1038,7 @@ async def _read_tg_code_detailed(
 
         try:
             if last_known_id == 0:
-                async for msg in client.iter_messages(TG_VERIFICATION_BOT, limit=1):
+                async for msg in client.iter_messages(_verification_peer(), limit=1):
                     last_known_id = msg.id
         except Exception as e:
             return CodeResult(error=f"خوندن پیام‌های اولیه‌ی 777000 fail شد: {e}",
@@ -1020,7 +1048,7 @@ async def _read_tg_code_detailed(
         while time.monotonic() < deadline:
             await asyncio.sleep(3)
             try:
-                async for msg in client.iter_messages(TG_VERIFICATION_BOT, limit=5):
+                async for msg in client.iter_messages(_verification_peer(), limit=5):
                     if msg.id <= last_known_id:
                         continue
                     m = code_re.search(msg.text or "")
