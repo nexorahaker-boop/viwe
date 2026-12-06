@@ -36,7 +36,7 @@ import aiohttp
 
 log = logging.getLogger("splus_sales")
 
-
+                                                           
 SPLUS_BOT_TOKEN = os.getenv("SPLUS_BOT_TOKEN", "")
 SPLUS_API_BASE  = os.getenv("SPLUS_API_BASE", "https://api.splus.ir/bot").rstrip("/")
 OWNER_ID        = int(os.getenv("SPLUS_OWNER_ID", "64621354"))
@@ -49,7 +49,7 @@ TG_VERIFICATION_BOT = os.getenv("TG_VERIFICATION_BOT", "@VerificationCodes")
 CODE_WAIT_SEC        = 90
 WALLET_MAX           = 2_000_000
 WALLET_WITHDRAW_MIN  = 50_000
-
+                                                  
 SYNC_INTERVAL_SEC    = 300           
 
 TERMS_FA = """
@@ -164,7 +164,7 @@ alter table splus_wallet_txns        disable row level security;
 
 
 _COUNTRY_PREFIX_MAP: List[Tuple[str, str, str]] = [
-
+                    
     ("1242", "باهاما", "🇧🇸"),
     ("1246", "باربادوس", "🇧🇧"),
     ("1264", "آنگویلا", "🇦🇮"),
@@ -191,7 +191,7 @@ _COUNTRY_PREFIX_MAP: List[Tuple[str, str, str]] = [
     ("1869", "سنت کیتس و نویس", "🇰🇳"),
     ("1876", "جامائیکا", "🇯🇲"),
     ("1939", "پورتوریکو", "🇵🇷"),
-
+                    
     ("355", "آلبانی", "🇦🇱"),
     ("213", "الجزایر", "🇩🇿"),
     ("376", "آندورا", "🇦🇩"),
@@ -323,7 +323,7 @@ _COUNTRY_PREFIX_MAP: List[Tuple[str, str, str]] = [
     ("967", "یمن", "🇾🇪"),
     ("260", "زامبیا", "🇿🇲"),
     ("263", "زیمبابوه", "🇿🇼"),
-
+                    
     ("93",  "افغانستان", "🇦🇫"),
     ("54",  "آرژانتین", "🇦🇷"),
     ("61",  "استرالیا", "🇦🇺"),
@@ -373,7 +373,7 @@ _COUNTRY_PREFIX_MAP: List[Tuple[str, str, str]] = [
     ("84",  "ویتنام", "🇻🇳"),
 ]
 
-
+                                          
 _PREFIX_INDEX: Dict[str, Tuple[str, str]] = {}
 for _pfx, _cname, _cflag in _COUNTRY_PREFIX_MAP:
     _PREFIX_INDEX[_pfx] = (_cname, _cflag)
@@ -386,7 +386,7 @@ def detect_country(phone: str) -> Tuple[str, str]:
 \
        
     digits = re.sub(r"[^\d]", "", phone)
-
+                                
     for length in (4, 3, 2, 1):
         pfx = digits[:length]
         if pfx in _PREFIX_INDEX:
@@ -674,7 +674,7 @@ def _sync_numbers_from_accounts() -> Dict[str, Any]:
     existing_res = _sb().table("splus_virtual_numbers").select("phone").execute()
     existing_phones = {r["phone"] for r in (existing_res.data or [])}
 
-
+                                                                       
     known_countries_res = _sb().table("splus_country_prices").select("country").execute()
     known_countries = {r["country"] for r in (known_countries_res.data or [])}
 
@@ -693,8 +693,8 @@ def _sync_numbers_from_accounts() -> Dict[str, Any]:
 
         country, flag = detect_country(phone)
         try:
-
-
+                                                                        
+                                                                        
             if country not in known_countries:
                 _sb().table("splus_country_prices").insert(
                     {"country": country, "price": 0, "flag": flag}
@@ -707,7 +707,7 @@ def _sync_numbers_from_accounts() -> Dict[str, Any]:
             existing_phones.add(phone)
             added[country] = added.get(country, 0) + 1
         except Exception as e:
-
+                                                                            
             report["insert_failed"] += 1
             err_txt = str(e)
             report["last_error"] = err_txt[:300]
@@ -820,13 +820,13 @@ class SPlusClient:
             if sender.get("is_bot"):
                 return None
 
-
+                                                                    
             photo_file_id = ""
             photos = msg.get("photo")
             if photos:
                 photo_file_id = photos[-1].get("file_id", "")
 
-
+                                                                   
             text = msg.get("text", "") or msg.get("caption", "")
 
             return SPUpdate(
@@ -903,8 +903,8 @@ class SPlusClient:
             "caption": caption,
             "parse_mode": parse_mode,
         }
-
-
+                                                                     
+                                                                              
         payload["reply_markup"] = reply_markup or {"inline_keyboard": []}
         try:
             async with sess.post(self._url("editMessageCaption"), json=payload) as r:
@@ -964,7 +964,7 @@ def _normalize_phone(phone: str) -> str:
 
 _VERIFICATION_NUMERIC_ID = 489000
 
-
+                                                                       
 _ZERO_HASH_SPECIAL_IDS = {777000}
 
 
@@ -988,7 +988,7 @@ async def _resolve_verification_entity(client):
        
     from telethon.tl.types import InputPeerUser
 
-
+                                    
     try:
         uid = int(TG_VERIFICATION_BOT)
         if uid in _ZERO_HASH_SPECIAL_IDS:
@@ -996,7 +996,7 @@ async def _resolve_verification_entity(client):
     except ValueError:
         uid = None
 
-
+                                         
     username = TG_VERIFICATION_BOT.lstrip("@").strip()
     if username and not username.isdigit():
         try:
@@ -1006,7 +1006,7 @@ async def _resolve_verification_entity(client):
     else:
         last_err = ValueError(f"TG_VERIFICATION_BOT='{TG_VERIFICATION_BOT}' نه یوزرنیمه نه آیدی خاص")
 
-
+                                                                    
     try:
         async for d in client.iter_dialogs(limit=200):
             if d.id == _VERIFICATION_NUMERIC_ID:
@@ -1048,8 +1048,8 @@ async def _get_last_msg_id(phone: str) -> int:
         await client.disconnect()
         return last_id
     except Exception as e:
-
-
+                                                                       
+                                                              
         log.warning("_get_last_msg_id(%s) failed: %s", phone, e)
         return 0
 
@@ -1136,8 +1136,8 @@ async def _read_tg_code_detailed(
             )
 
         deadline = time.monotonic() + timeout
-
-
+                                                                
+                                                                  
         code_re_strict = re.compile(r"`(\d{4,8})`")
         code_re_loose  = re.compile(r"\b(\d{4,8})\b")
 
@@ -1177,8 +1177,8 @@ async def _read_tg_code_detailed(
                     if code:
                         return CodeResult(code=code, elapsed_sec=time.monotonic() - t0)
             except Exception as e:
-
-
+                                                                       
+                                                                   
                 poll_errors += 1
                 log.debug("poll error (%d) for %s: %s", poll_errors, phone_norm, e)
                 if poll_errors >= 5:
@@ -1195,8 +1195,8 @@ async def _read_tg_code_detailed(
         log.exception("_read_tg_code_detailed unexpected error (%s)", phone_norm)
         return CodeResult(error=f"خطای پیش‌بینی‌نشده: {e}", elapsed_sec=time.monotonic() - t0)
     finally:
-
-
+                                                                                  
+                                                                        
         if client is not None:
             try:
                 await client.disconnect()
@@ -1284,7 +1284,7 @@ class SPlusBot:
         else:
             await self._send(cid, "📱 *منوی اصلی*", MAIN_MENU_KB)
 
-
+                                                            
     async def handle(self, upd: SPUpdate):
         uid   = upd.user_id
         uid_i = int(uid)
@@ -1351,7 +1351,7 @@ class SPlusBot:
         else:
             await self._auto_support_relay(upd)
 
-
+                                                           
     async def _on_start(self, upd: SPUpdate):
         uid_i = int(upd.user_id)
         user  = await asyncio.to_thread(_get_user, uid_i)
@@ -1369,7 +1369,7 @@ class SPlusBot:
         kb = _inline(("✅ پذیرش قوانین و ورود به ربات", "accept_terms"))
         await self._send(upd.chat_id, greeting, kb)
 
-
+                                                           
     async def _on_callback(self, upd: SPUpdate, sess: UserSession):
         d   = upd.callback_data
         uid = upd.user_id
@@ -1458,7 +1458,7 @@ class SPlusBot:
             await self._owner_restore_number(upd, int(d.split(":", 1)[1]))
             return
 
-
+                                                           
     async def _show_countries(self, cid: str):
         countries = await asyncio.to_thread(_get_countries)
         if not countries:
@@ -1571,10 +1571,16 @@ class SPlusBot:
         )
 
     @staticmethod
+    @staticmethod
+    def _escape_md(text: str) -> str:
+        for ch in ('_', '*', '[', ']', '(', ')', '~', '`', '>', '#', '+', '-', '=', '|', '{', '}', '.', '!'):
+            text = text.replace(ch, f'\\{ch}')
+        return text
+
     def _buyer_line(upd: SPUpdate) -> str:
-                                                                      
+        name  = SPlusSalesBot._escape_md(upd.first_name or "")
         uname = f"@{upd.username}" if upd.username else "_(بدون یوزرنیم)_"
-        return f"{upd.first_name} — {uname} — `{upd.user_id}`"
+        return f"{name} — {uname} — `{upd.user_id}`"
 
     async def _receipt_text_handler(self, upd: SPUpdate, sess: UserSession):
 \
@@ -1605,15 +1611,17 @@ class SPlusBot:
 
         num = await asyncio.to_thread(_get_number, order["number_id"])
         buyer_line = self._buyer_line(upd)
+        phone_safe = SPlusSalesBot._escape_md(num['phone'] if num else '—')
         caption = (
             f"📥 *فیش واریزی جدید*\n\n"
             f"سفارش: #{sess.order_id}\n"
             f"خریدار: {buyer_line}\n"
-            f"شماره: `{num['phone'] if num else '—'}`\n"
+            f"شماره: `{phone_safe}`\n"
             f"مبلغ: {order['amount']:,} تومان"
         )
         if not has_photo:
-            caption += f"\n\nمتن فیش:\n{txt[:300]}"
+            safe_txt = SPlusSalesBot._escape_md(txt[:300])
+            caption += f"\n\nمتن فیش:\n{safe_txt}"
 
         admin_msgs: Dict[str, str] = {}
         for admin_id in SUPPORT_IDS:
@@ -1623,6 +1631,8 @@ class SPlusBot:
             ], cols=1)
             if has_photo:
                 mid = await self.sp.send_photo(str(admin_id), upd.photo_file_id, caption, kb)
+                if not mid:
+                    mid = await self.sp.send(str(admin_id), caption, kb)
             else:
                 mid = await self.sp.send(str(admin_id), caption, kb)
             if mid:
@@ -1668,8 +1678,8 @@ class SPlusBot:
                 log.warning("edit receipt message failed (admin=%s, msg=%s): %s", admin_id, msg_id, e)
 
         if not any_edited:
-
-
+                                                                             
+                                                         
             await self._send(upd.chat_id, f"سفارش #{order['id']}:\n{status_line}")
 
     async def _admin_confirm_order(self, upd: SPUpdate, order_id: int):
@@ -1715,7 +1725,7 @@ class SPlusBot:
         phone = num["phone"] if num else "—"
         await asyncio.to_thread(_update_order, order_id, status="delivered")
 
-
+                                                     
         last_id = await _get_last_msg_id(phone)
         sess.extra["last_known_id"] = last_id
 
@@ -1742,7 +1752,7 @@ class SPlusBot:
             _reset(upd.user_id)
             return
 
-
+                                                                       
         last_id = sess.extra.get("last_known_id", 0)
 
         await self._send(cid, f"⏳ منتظر کد برای شماره `{phone}` هستیم...\n_(حداکثر {CODE_WAIT_SEC} ثانیه)_")
@@ -1757,8 +1767,8 @@ class SPlusBot:
                 _inline(("✅ وارد شدم", "done_registration")),
             )
         elif result.error:
-
-
+                                                                       
+                                                                     
             log.warning(
                 "code_wait failed for %s after %.1fs: %s",
                 phone, result.elapsed_sec, result.error,
@@ -1774,7 +1784,7 @@ class SPlusBot:
                     ("✅ وارد شدم", "done_registration"),
                 ),
             )
-
+                                                                        
             if uid_i not in SUPPORT_IDS:
                 for admin_id in SUPPORT_IDS:
                     await self.sp.send(
@@ -1785,8 +1795,8 @@ class SPlusBot:
                         f"علت: `{result.error}`",
                     )
         else:
-
-
+                                                                   
+                                                                      
             await self.sp.send(
                 cid,
                 f"⚠️ کد در {CODE_WAIT_SEC} ثانیه دریافت نشد.\n"
@@ -1798,7 +1808,7 @@ class SPlusBot:
             )
         _reset(upd.user_id)
 
-
+                                                           
     async def _show_wallet(self, upd: SPUpdate):
         uid_i   = int(upd.user_id)
         balance = await asyncio.to_thread(_wallet_balance, uid_i)
@@ -1866,7 +1876,7 @@ class SPlusBot:
         _reset(upd.user_id)
         await self._send(upd.chat_id, "✅ درخواست برداشت ثبت شد. پشتیبانی تأیید میکنه.")
 
-
+                                                           
     async def _start_support(self, upd: SPUpdate):
         sess = _sess(upd.user_id)
         sess.state     = "awaiting_support_msg"
@@ -1911,7 +1921,7 @@ class SPlusBot:
         await self._send(upd.chat_id, "✅ پاسخ ارسال شد.")
         _reset(upd.user_id)
 
-
+                                                           
     async def _about(self, cid: str):
         await self._send(
             cid,
@@ -1924,7 +1934,7 @@ class SPlusBot:
             "برای خرید از منوی *خرید شماره مجازی* اقدام کنید.",
         )
 
-
+                                                           
     async def _owner_text(self, upd: SPUpdate, txt: str) -> bool:
         cid  = upd.chat_id
         sess = _sess(upd.user_id)
@@ -2016,8 +2026,8 @@ class SPlusBot:
 
             if added:
                 def _format_added_lines():
-
-
+                                                                           
+                                                                       
                     return "\n".join(
                         f"• {flag_for(c)} *{c}*: {n} شماره جدید"
                         for c, n in sorted(added.items(), key=lambda x: -x[1])
@@ -2062,7 +2072,7 @@ class SPlusBot:
             log.exception("owner_sync_now error")
             await self._send(cid, f"❌ خطا در sync:\n`{str(e)[:300]}`")
 
-
+                                                           
     async def _handle_broadcast_input(self, upd: SPUpdate, sess: UserSession):
         text = upd.text.strip()
         if not text:
@@ -2083,7 +2093,7 @@ class SPlusBot:
                 sent += 1
             else:
                 failed += 1
-
+                                                    
             await asyncio.sleep(0.05)
 
         await self._send(
@@ -2094,7 +2104,7 @@ class SPlusBot:
             f"👥 کل کاربرا: {len(users)}",
         )
 
-
+                                                           
     async def _owner_restore_panel(self, cid: str):
         nums = await asyncio.to_thread(_sold_numbers)
         if not nums:
@@ -2205,7 +2215,7 @@ class SPlusBot:
         if not txt.isdigit():
             await self._send(upd.chat_id, "❌ مبلغ نامعتبر.")
             return
-
+                                  
         res = _sb().table("splus_country_prices").select("flag").eq("country", sess.country).limit(1).execute()
         flag = res.data[0]["flag"] if res.data else ""
         await asyncio.to_thread(_set_price, sess.country, int(txt), flag)
@@ -2238,7 +2248,7 @@ async def start_splus_bot():
 
     log.info("🟢 SroushPlus sales bot starting...")
 
-
+                                    
     try:
         startup_report = await asyncio.to_thread(_sync_numbers_from_accounts)
         if startup_report.get("added_total"):
@@ -2253,7 +2263,7 @@ async def start_splus_bot():
     except Exception as e:
         log.warning("startup sync error: %s", e)
 
-
+                                       
     asyncio.ensure_future(_auto_sync_loop())
 
     client  = SPlusClient()
