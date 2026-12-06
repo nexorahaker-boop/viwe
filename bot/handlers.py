@@ -4547,6 +4547,22 @@ async def _sbw_run_task(
             c = make_client(db.get_session(a["phone"]), phone=a["phone"])
             await asyncio.wait_for(c.connect(), timeout=15)
 
+            # ✅ FIX: ترتیب قبلاً برعکس بود — اول StartBotRequest (کلیک روی
+            # لینک رفرال/استارت) و بعد جوین کانال‌های جوین اجباری انجام
+            # می‌شد. این یعنی وقتی ربات هدف قبل از پردازش استارت چک می‌کرد
+            # که کاربر عضو کانال‌های جوین اجباری هست یا نه، اکانت هنوز عضو
+            # نشده بود و رد می‌شد. الان اول جوین می‌کنه، بعد استارت می‌زنه.
+            join_failed: list[str] = []
+            for lnk in fj_links:
+                try:
+                    ch = await asyncio.wait_for(c.get_entity(lnk), timeout=15)
+                    await asyncio.wait_for(c(JoinChannelRequest(ch)), timeout=20)
+                    pending.append({"phone": a["phone"], "channel": lnk, "leave_at": leave_at})
+                    await asyncio.sleep(1.5)
+                except Exception as je:
+                    join_failed.append(lnk)
+                    errors.append(f"{a['phone']} join {lnk}: {str(je)[:50]}")
+
             bot_entity = await asyncio.wait_for(c.get_entity(username), timeout=15)
             await asyncio.wait_for(
                 c(StartBotRequest(
@@ -4556,15 +4572,6 @@ async def _sbw_run_task(
                 )),
                 timeout=20,
             )
-
-            for lnk in fj_links:
-                try:
-                    ch = await asyncio.wait_for(c.get_entity(lnk), timeout=15)
-                    await asyncio.wait_for(c(JoinChannelRequest(ch)), timeout=20)
-                    pending.append({"phone": a["phone"], "channel": lnk, "leave_at": leave_at})
-                    await asyncio.sleep(1.5)
-                except Exception as je:
-                    errors.append(f"{a['phone']} join {lnk}: {str(je)[:50]}")
 
             ok += 1
 
@@ -4617,8 +4624,7 @@ async def _sbw_run_task(
 # ═══════════════════════════════════════════════════════════════
 #
 # منطق:
-#   گروه ۱  ──فوروارد──▶  گروه ۲
-#   گروه ۲  ──فوروارد──▶  گروه ۱
+#   گروه ۱  ──فوروارد──▶  گروه ۲   (یک‌طرفه — فقط همین جهت)
 #
 # هر بار یک اکانت یک پیام فوروارد می‌کنه.
 # بعد از اینکه همه اکانت‌ها یک نوبت زدن، از اول شروع می‌شه.
@@ -4631,10 +4637,11 @@ import asyncio as _asyncio
 # ── وضعیت گلوبال (در حافظه) ──────────────────────────────────
 _fwd_task: "_asyncio.Task | None" = None      # task در حال اجرا
 _fwd_stats: dict = {
-    "forwarded": 0,       # کل فوروارد موفق
-    "retried":   0,       # کل دوباره‌تلاش‌ها (بعد از جوین اجباری)
-    "errors":    0,       # خطاهای کلی
-    "round":     0,       # شماره دور فعلی
+    "forwarded":  0,       # کل فوروارد موفق
+    "retried":    0,       # کل دوباره‌تلاش‌ها (بعد از جوین اجباری)
+    "errors":     0,       # خطاهای کلی
+    "round":      0,       # شماره دور فعلی
+    "last_error": "",      # دقیق‌ترین دلیل آخرین خطا (برای تشخیص سریع مشکل)
 }
 
 
@@ -4685,20 +4692,24 @@ def _fwd_status_text(g1, g2) -> str:
     status = "🟢 روشن" if _fwd_running() else "🔴 خاموش"
     g1_txt = str(g1) if g1 else "❌ تنظیم نشده"
     g2_txt = str(g2) if g2 else "❌ تنظیم نشده"
-    return (
+    text = (
         "🔄 <b>فالیت در گروه‌ها</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n\n"
         f"وضعیت: <b>{status}</b>\n"
         f"⏱ تاخیر بین هر فوروارد: <b>{delay} ثانیه</b>\n\n"
-        f"📌 مسیر فوروارد:\n"
+        f"📌 مسیر فوروارد (یک‌طرفه):\n"
         f"  🔵 گروه ۱: <code>{g1_txt}</code>\n"
-        f"     ↕️\n"
+        f"     ➡️\n"
         f"  🟢 گروه ۲: <code>{g2_txt}</code>\n\n"
         f"📊 آمار این سشن:\n"
         f"  ✅ فوروارد موفق: <b>{_fwd_stats['forwarded']}</b>\n"
         f"  🔁 دور: <b>{_fwd_stats['round']}</b>\n"
         f"  ❌ خطا: <b>{_fwd_stats['errors']}</b>"
     )
+    last_err = _fwd_stats.get("last_error", "")
+    if last_err:
+        text += f"\n\n🔴 <b>آخرین خطا:</b>\n<code>{last_err[:400]}</code>"
+    return text
 
 
 @router.callback_query(F.data == "fwd:stats")
@@ -4741,7 +4752,7 @@ async def cb_fwd_start(cb: types.CallbackQuery):
         return
 
     # ریست آمار
-    _fwd_stats = {"forwarded": 0, "retried": 0, "errors": 0, "round": 0}
+    _fwd_stats = {"forwarded": 0, "retried": 0, "errors": 0, "round": 0, "last_error": ""}
 
     _fwd_task = _asyncio.get_event_loop().create_task(
         _fwd_relay_loop(cb.message.chat.id, cb.bot, g1, g2)
@@ -4891,15 +4902,17 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
 
             if not await client.is_user_authorized():
                 _fwd_stats["errors"] += 1
+                _fwd_stats["last_error"] = f"{phone}: اکانت احراز هویت نشده (session نامعتبر)"
                 log.warning(f"[fwd] {phone}: unauthorized, skipping")
             else:
-                success = await _fwd_one_account(
+                success, reason = await _fwd_one_account(
                     client, acc, src_group, dst_group, bot, admin_chat_id
                 )
                 if success:
                     _fwd_stats["forwarded"] += 1
                 else:
                     _fwd_stats["errors"] += 1
+                    _fwd_stats["last_error"] = f"{phone}: {reason}"
 
         except _asyncio.CancelledError:
             raise
@@ -4917,12 +4930,12 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
         await _asyncio.sleep(max(1, delay))
 
 
-async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id: int) -> bool:
+async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id: int) -> tuple[bool, str]:
     """
     یک اکانت:
     ۱. آخرین پیام رو از src_group فوروارد می‌کنه به dst_group
     ۲. اگه ربات جوین اجباری اکانت رو تگ کرد → عضو کانال‌ها میشه → retry
-    برگشت: True اگه موفق
+    برگشت: (True, "ok") اگه موفق، وگرنه (False, "دلیل دقیق fail شدن")
     """
     from core.entity import resolve_group_entity
     from telethon.tl.functions.channels import JoinChannelRequest
@@ -4931,41 +4944,82 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
     phone = acc["phone"]
     MAX_RETRY = 2
 
+    # ✅ FIX تشخیصی: قبلاً این تابع فقط True/False برمی‌گردوند و دلیل دقیق
+    # fail شدن فقط توی لاگ سرور (نه توی خود ربات) ثبت می‌شد. چون کاربر
+    # هیچ دسترسی به لاگ سرور نداره، فقط عدد «❌ خطا: N» رو می‌دید بدون
+    # اینکه بفهمه مشکل دقیقاً کجاست. الان دلیل دقیق رو هم برمی‌گردونیم.
+    last_reason = "نامشخص"
+
     for attempt in range(1, MAX_RETRY + 1):
         try:
-            src_entity = await resolve_group_entity(client, src_group, timeout=15)
-            dst_entity = await resolve_group_entity(client, dst_group, timeout=15)
+            try:
+                src_entity = await resolve_group_entity(client, src_group, timeout=15)
+            except Exception as e:
+                return False, f"resolve گروه ۱ (مبدأ) fail شد: {e}"
+            try:
+                dst_entity = await resolve_group_entity(client, dst_group, timeout=15)
+            except Exception as e:
+                return False, f"resolve گروه ۲ (مقصد) fail شد: {e}"
 
             # آخرین پیام معمولی (نه سیستمی، نه ربات) از مبدأ
             src_msg = None
-            async for m in client.iter_messages(src_entity, limit=50):
-                if not (m.text or m.media):
-                    continue
-                # پیام‌های ربات رو رد کن
-                sender = getattr(m, "sender", None)
-                if sender is None:
-                    # اگه sender نداشت، از via_bot_id چک کن
-                    if getattr(m, "via_bot_id", None):
+            try:
+                async for m in client.iter_messages(src_entity, limit=50):
+                    if not (m.text or m.media):
                         continue
-                else:
-                    # اگه فرستنده ربات بود رد کن
-                    if getattr(sender, "bot", False):
-                        continue
-                src_msg = m
-                break
+                    # پیام‌های ربات رو رد کن
+                    sender = getattr(m, "sender", None)
+                    if sender is None:
+                        # اگه sender نداشت، از via_bot_id چک کن
+                        if getattr(m, "via_bot_id", None):
+                            continue
+                    else:
+                        # اگه فرستنده ربات بود رد کن
+                        if getattr(sender, "bot", False):
+                            continue
+                    src_msg = m
+                    break
+            except Exception as e:
+                return False, f"خوندن پیام‌های گروه ۱ fail شد: {e}"
 
             if src_msg is None:
-                log.warning(f"[fwd] {phone}: no message in source group")
-                return False
+                last_reason = (
+                    "هیچ پیام قابل‌فورواردی (غیر از پیام‌های ربات/سیستمی) توی "
+                    "۵۰ پیام اخیر گروه ۱ پیدا نشد"
+                )
+                log.warning(f"[fwd] {phone}: {last_reason}")
+                return False, last_reason
 
             # فوروارد
-            await client.forward_messages(dst_entity, src_msg)
+            try:
+                await client.forward_messages(dst_entity, src_msg)
+            except Exception as e:
+                err_name = type(e).__name__
+                err_txt  = str(e)
+                if "ForwardsRestricted" in err_name or "CHAT_FORWARDS_RESTRICTED" in err_txt.upper():
+                    return False, (
+                        "فوروارد از گروه ۱ یا به گروه ۲ ممنوعه (قابلیت "
+                        "«محافظت از محتوا / Restrict Saving Content» توی "
+                        "تنظیمات اون گروه روشنه) — این محدودیت از طرف خود "
+                        "تلگرامه و هیچ اکانتی نمی‌تونه ازش فوروارد کنه مگر "
+                        "اینکه ادمین گروه این قابلیت رو خاموش کنه."
+                    )
+                if "ChatWriteForbidden" in err_name or "not an admin" in err_txt.lower() or "not a member" in err_txt.lower():
+                    return False, f"اکانت {phone} اجازه‌ی نوشتن/فوروارد توی گروه ۲ رو نداره: {err_txt[:150]}"
+                return False, f"forward_messages fail شد ({err_name}): {err_txt[:200]}"
 
             # ───── چک جوین اجباری ─────
             # کمی صبر کن ببین ربات پیامی داد یا نه
             await _asyncio.sleep(3)
 
-            bot_msg = await _fwd_detect_forced_join(client, dst_entity, phone)
+            try:
+                bot_msg = await _fwd_detect_forced_join(client, dst_entity, phone)
+            except Exception as e:
+                # این مرحله اختیاریه (فقط برای جوین اجباری احتمالی)، پس
+                # fail شدنش نباید کل فوروارد رو که همین الان موفق شده
+                # «ناموفق» حساب کنه
+                log.debug(f"[fwd] {phone}: forced-join check failed: {e}")
+                bot_msg = None
 
             if bot_msg:
                 # ربات جوین اجباری پیام داد → عضو کانال‌ها شو
@@ -4979,20 +5033,24 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
                 else:
                     # آخرین تلاش: دوباره فوروارد بزن
                     await _asyncio.sleep(2)
-                    await client.forward_messages(dst_entity, src_msg)
-                    return True
+                    try:
+                        await client.forward_messages(dst_entity, src_msg)
+                    except Exception as e:
+                        return False, f"فوروارد دوباره بعد از جوین اجباری fail شد: {e}"
+                    return True, "ok"
 
-            return True
+            return True, "ok"
 
         except _asyncio.CancelledError:
             raise
         except Exception as e:
+            last_reason = f"{type(e).__name__}: {str(e)[:200]}"
             log.warning(f"[fwd] {phone} attempt {attempt}: {e}")
             if attempt == MAX_RETRY:
-                return False
+                return False, last_reason
             await _asyncio.sleep(3)
 
-    return False
+    return False, last_reason
 
 
 async def _fwd_detect_forced_join(client, group_entity, phone: str):
