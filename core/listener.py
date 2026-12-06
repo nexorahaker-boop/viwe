@@ -18,7 +18,7 @@ from core.tasks import spawn
 _VIEW_PAUSED = False
 _ENTITY_CACHE = {}
 _PHONE_LOCKS = {}
-MAX_POST_AGE = 30                    
+MAX_POST_AGE = 45                    
 MAX_QUEUE = 20                           
 
 
@@ -251,7 +251,12 @@ class MultiTargetListener:
 
         t0 = _time.time()
 
-        # یکی یکی ویو میزنه — هر اکانت بعد از قبلی، با یه تاخیر تصادفی
+        # کل زمان ویو زدن نباید از MAX_POST_AGE بگذره، وگرنه پیام‌های بعدی skip میشن
+        total_budget = max(MAX_POST_AGE - 8, 5)           # مثلاً 22 ثانیه از 30
+        base_delay   = total_budget / max(n, 1)
+        base_delay   = max(min(base_delay, 4.0), 0.4)      # بین 0.4 تا 4 ثانیه
+
+        # یکی یکی ویو میزنه — هر اکانت بعد از قبلی، با یه تاخیر (تطبیقی با تعداد اکانت)
         results = []
         for phone in eligible:
             try:
@@ -259,8 +264,8 @@ class MultiTargetListener:
                 results.append(r)
             except Exception as e:
                 results.append((f"OUT:{type(e).__name__}", phone))
-            # تاخیر تصادفی بین هر ویو: ۲ تا ۵ ثانیه
-            await asyncio.sleep(random.uniform(2.0, 5.0))
+            jitter = random.uniform(base_delay * 0.6, base_delay * 1.4)
+            await asyncio.sleep(jitter)
 
         reasons = Counter()
         suc = 0
@@ -695,7 +700,9 @@ class GroupListener:
         n  = len(phones)
         t0 = _time.time()
 
-        # یکی یکی read می‌کنه با تاخیر تصادفی بین هر اکانت
+        base_delay = max(min(10.0 / max(n, 1), 2.5), 0.3)
+
+        # یکی یکی read می‌کنه با تاخیر تطبیقی بین هر اکانت
         results = []
         for phone in phones:
             try:
@@ -703,7 +710,7 @@ class GroupListener:
                 results.append(r)
             except Exception as e:
                 results.append((f"OUT:{type(e).__name__}", phone))
-            await asyncio.sleep(random.uniform(2.0, 5.0))
+            await asyncio.sleep(random.uniform(base_delay * 0.6, base_delay * 1.4))
 
         reasons, suc = Counter(), 0
         for r in results:

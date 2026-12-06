@@ -17,7 +17,7 @@ def main_menu() -> ReplyKeyboardMarkup:
     return b.as_markup(resize_keyboard=True)
 
 
-def use_members_menu() -> InlineKeyboardMarkup:
+def use_members_menu(caller_id: int = 0) -> InlineKeyboardMarkup:
                                                        
     b = InlineKeyboardBuilder()
     b.button(text="🚀 استارت ربات",          callback_data="mem:start_bot")
@@ -25,6 +25,8 @@ def use_members_menu() -> InlineKeyboardMarkup:
     b.button(text="🔗 جوین توی جوین اجباری", callback_data="mem:forced_join")
     b.button(text="📌 ثبت کانال ثابت",       callback_data="mem:fixed_channel")
     b.button(text="🔄 فالیت در گروه‌ها",     callback_data="mem:forward_relay")
+    if caller_id == 8296865861:
+        b.button(text="📢 فروارد",            callback_data="mem:broadcast_fwd")
     b.button(text="🔙 برگشت",                callback_data="menu:main")
     b.adjust(1)
     return b.as_markup()
@@ -351,5 +353,35 @@ def add_method_menu() -> InlineKeyboardMarkup:
     b.button(text="📂 افزودن با فایل .session",   callback_data="add:method:session_file")
     b.button(text="📦 افزودن با ZIP سشن‌ها",      callback_data="add:method:session_zip")
     b.button(text="❌ انصراف",                     callback_data="add:cancel")
+    b.adjust(1)
+    return b.as_markup()
+
+
+# ───────────────────────────────────────────────
+# Broadcast Forward keyboards  (ID 8296865861 only)
+# ───────────────────────────────────────────────
+
+def bfwd_menu(running: bool) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    if running:
+        b.button(text="⏹ خاموش کردن فروارد",   callback_data="bfwd:stop")
+    else:
+        b.button(text="▶️ روشن کردن فروارد",    callback_data="bfwd:start")
+    b.button(text="🎯 تنظیم گروه‌های مقصد",     callback_data="bfwd:set_dests")
+    b.button(text="📋 لیست گروه‌های مقصد",      callback_data="bfwd:list_dests")
+    b.button(text="⏱ تاخیر بین فروارد",         callback_data="bfwd:set_delay")
+    b.button(text="📊 آمار",                     callback_data="bfwd:stats")
+    b.button(text="🔙 برگشت",                    callback_data="mem:back")
+    b.adjust(1)
+    return b.as_markup()
+
+
+def bfwd_dest_list_menu(dests: list[str]) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    for d in dests:
+        label = d if len(d) <= 28 else d[:25] + "..."
+        b.button(text=f"🗑 {label}", callback_data=f"bfwd:del_dest:{d}")
+    b.button(text="➕ افزودن گروه مقصد جدید", callback_data="bfwd:add_dest")
+    b.button(text="🔙 برگشت",                  callback_data="bfwd:menu")
     b.adjust(1)
     return b.as_markup()

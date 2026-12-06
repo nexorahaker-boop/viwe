@@ -39,6 +39,8 @@ from bot.keyboards import (
     edit_profiles_menu,
     forward_relay_menu,
     forward_relay_settings_menu,
+    bfwd_menu,
+    bfwd_dest_list_menu,
 )
 from bot.states import AddAccount, SetShiftTiming, SetGroup, SetGroup2, UseMembers, StartBotWizard, FixedChannel, EditProfiles, GetLoginCode
 from core.tasks import spawn
@@ -595,7 +597,7 @@ async def show_use_members(msg: types.Message):
         f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
         f"👥 تعداد اکانت‌های موجود: <b>{total}</b>\n\n"
         f"یکی از عملیات‌ها رو انتخاب کن:",
-        reply_markup=use_members_menu(),
+        reply_markup=use_members_menu(caller_id=msg.from_user.id),
         parse_mode="HTML",
     )
 
@@ -672,7 +674,7 @@ async def cb_use_members(cb: types.CallbackQuery, state: FSMContext):
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
             f"👥 تعداد اکانت‌های موجود: <b>{total}</b>\n\n"
             f"یکی از عملیات‌ها رو انتخاب کن:",
-            reply_markup=use_members_menu(),
+            reply_markup=use_members_menu(caller_id=cb.from_user.id),
             parse_mode="HTML",
         )
 
@@ -4987,6 +4989,655 @@ async def _fwd_join_channels_from_msg(client, bot_msg) -> list:
                 log.warning(f"[fwd] join channel {url}: {je}")
 
     return joined
+
+
+# ═══════════════════════════════════════════════════════════════════
+# BROADCAST FORWARD  —  فروارد از گروه ۱ و ۲ به گروه‌های مقصد
+# فقط برای ID 8296865861
+# ═══════════════════════════════════════════════════════════════════
+
+_BFWD_OWNER_ID: int = 8296865861
+
+_bfwd_task:  "_asyncio.Task | None" = None
+_bfwd_stats: dict = {
+    "forwarded": 0,
+    "errors":    0,
+    "round":     0,
+    "last_error": "",
+}
+
+
+def _bfwd_running() -> bool:
+    return _bfwd_task is not None and not _bfwd_task.done()
+
+
+def _bfwd_get_dests() -> list[str]:
+    """Return list of destination group refs stored as comma-separated string."""
+    raw = db.get_setting("bfwd_dest_groups", "")
+    if not raw:
+        return []
+    return [x.strip() for x in raw.split(",") if x.strip()]
+
+
+def _bfwd_set_dests(dests: list[str]) -> None:
+    db.set_setting("bfwd_dest_groups", ",".join(dests))
+
+
+def _bfwd_status_text() -> str:
+    delay  = int(db.get_setting("bfwd_delay_sec", "5"))
+    status = "🟢 روشن" if _bfwd_running() else "🔴 خاموش"
+    dests  = _bfwd_get_dests()
+    g1     = _get_group_id()
+    g2     = _get_group2()
+    g1_txt = str(g1) if g1 else "❌ تنظیم نشده"
+    g2_txt = str(g2) if g2 else "❌ تنظیم نشده"
+    dest_txt = "\n".join(f"  • <code>{d}</code>" for d in dests) if dests else "  ❌ هیچ گروهی تنظیم نشده"
+    return (
+        "📢 <b>فروارد</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"وضعیت: <b>{status}</b>\n"
+        f"⏱ تاخیر بین هر فروارد: <b>{delay} ثانیه</b>\n\n"
+        f"📥 منابع پیام:\n"
+        f"  🔵 گروه ۱: <code>{g1_txt}</code>\n"
+        f"  🟢 گروه ۲: <code>{g2_txt}</code>\n\n"
+        f"📤 گروه‌های مقصد ({len(dests)} عدد):\n"
+        f"{dest_txt}\n\n"
+        f"📊 آمار این سشن:\n"
+        f"  ✅ فروارد موفق: <b>{_bfwd_stats['forwarded']}</b>\n"
+        f"  🔁 دور: <b>{_bfwd_stats['round']}</b>\n"
+        f"  ❌ خطا: <b>{_bfwd_stats['errors']}</b>"
+        + (f"\n\n🔴 <b>آخرین خطا:</b>\n<code>{_bfwd_stats['last_error'][:300]}</code>"
+           if _bfwd_stats.get("last_error") else "")
+    )
+
+
+def _bfwd_guard(user_id: int) -> bool:
+    return user_id == _BFWD_OWNER_ID
+
+
+class _BfwdState(_SG2):
+    waiting_dest    = State()
+    waiting_delay   = State()
+
+
+# ── Entry point from use_members_menu ─────────────────────────────
+
+@router.callback_query(F.data == "mem:broadcast_fwd")
+async def cb_bfwd_entry(cb: types.CallbackQuery):
+    if not _bfwd_guard(cb.from_user.id):
+        await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
+        return
+    await cb.answer()
+    await cb.message.answer(
+        _bfwd_status_text(),
+        reply_markup=bfwd_menu(_bfwd_running()),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data == "bfwd:menu")
+async def cb_bfwd_menu(cb: types.CallbackQuery):
+    if not _bfwd_guard(cb.from_user.id):
+        await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
+        return
+    await cb.answer()
+    try:
+        await cb.message.edit_text(
+            _bfwd_status_text(),
+            reply_markup=bfwd_menu(_bfwd_running()),
+            parse_mode="HTML",
+        )
+    except Exception:
+        await cb.message.answer(
+            _bfwd_status_text(),
+            reply_markup=bfwd_menu(_bfwd_running()),
+            parse_mode="HTML",
+        )
+
+
+@router.callback_query(F.data == "bfwd:stats")
+async def cb_bfwd_stats(cb: types.CallbackQuery):
+    if not _bfwd_guard(cb.from_user.id):
+        await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
+        return
+    await cb.answer()
+    try:
+        await cb.message.edit_text(
+            _bfwd_status_text(),
+            reply_markup=bfwd_menu(_bfwd_running()),
+            parse_mode="HTML",
+        )
+    except Exception:
+        pass
+
+
+# ── Start / Stop ───────────────────────────────────────────────────
+
+@router.callback_query(F.data == "bfwd:start")
+async def cb_bfwd_start(cb: types.CallbackQuery):
+    if not _bfwd_guard(cb.from_user.id):
+        await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
+        return
+    global _bfwd_task, _bfwd_stats
+
+    g1 = _get_group_id()
+    g2 = _get_group2()
+    dests = _bfwd_get_dests()
+
+    if not g1 and not g2:
+        await cb.answer("❌ باید حداقل گروه ۱ یا گروه ۲ تنظیم باشه!", show_alert=True)
+        return
+    if not dests:
+        await cb.answer("❌ باید حداقل یک گروه مقصد تنظیم کنی!", show_alert=True)
+        return
+    if _bfwd_running():
+        await cb.answer("⚠️ فروارد قبلاً روشنه!", show_alert=True)
+        return
+
+    _bfwd_stats = {"forwarded": 0, "errors": 0, "round": 0, "last_error": ""}
+    _bfwd_task  = _asyncio.get_event_loop().create_task(
+        _bfwd_loop(cb.message.chat.id, cb.bot, g1, g2, dests)
+    )
+
+    await cb.answer("▶️ فروارد روشن شد!", show_alert=True)
+    try:
+        await cb.message.answer("▶️ <b>فروارد شروع شد.</b>", parse_mode="HTML")
+    except Exception:
+        pass
+    try:
+        await cb.message.edit_text(
+            _bfwd_status_text(),
+            reply_markup=bfwd_menu(True),
+            parse_mode="HTML",
+        )
+    except Exception:
+        pass
+
+
+@router.callback_query(F.data == "bfwd:stop")
+async def cb_bfwd_stop(cb: types.CallbackQuery):
+    if not _bfwd_guard(cb.from_user.id):
+        await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
+        return
+    global _bfwd_task
+
+    if _bfwd_task and not _bfwd_task.done():
+        _bfwd_task.cancel()
+        try:
+            await _bfwd_task
+        except _asyncio.CancelledError:
+            pass
+    _bfwd_task = None
+
+    await cb.answer("⏹ فروارد خاموش شد.", show_alert=True)
+    try:
+        await cb.message.answer("⏹ <b>فروارد خاموش شد.</b>", parse_mode="HTML")
+    except Exception:
+        pass
+    try:
+        await cb.message.edit_text(
+            _bfwd_status_text(),
+            reply_markup=bfwd_menu(False),
+            parse_mode="HTML",
+        )
+    except Exception:
+        pass
+
+
+# ── Destination group management ───────────────────────────────────
+
+@router.callback_query(F.data == "bfwd:list_dests")
+async def cb_bfwd_list_dests(cb: types.CallbackQuery):
+    if not _bfwd_guard(cb.from_user.id):
+        await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
+        return
+    await cb.answer()
+    dests = _bfwd_get_dests()
+    text = (
+        "📋 <b>گروه‌های مقصد فروارد</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        + (("\n".join(f"• <code>{d}</code>" for d in dests)) if dests
+           else "❌ هیچ گروهی تنظیم نشده") +
+        "\n\n👇 برای حذف روی گروه کلیک کن یا گروه جدید اضافه کن:"
+    )
+    try:
+        await cb.message.edit_text(text, reply_markup=bfwd_dest_list_menu(dests), parse_mode="HTML")
+    except Exception:
+        await cb.message.answer(text, reply_markup=bfwd_dest_list_menu(dests), parse_mode="HTML")
+
+
+@router.callback_query(F.data == "bfwd:set_dests")
+async def cb_bfwd_set_dests(cb: types.CallbackQuery):
+    if not _bfwd_guard(cb.from_user.id):
+        await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
+        return
+    await cb.answer()
+    dests = _bfwd_get_dests()
+    text = (
+        "📋 <b>گروه‌های مقصد فروارد</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        + (("\n".join(f"• <code>{d}</code>" for d in dests)) if dests
+           else "❌ هیچ گروهی تنظیم نشده") +
+        "\n\n👇 برای حذف روی گروه کلیک کن یا گروه جدید اضافه کن:"
+    )
+    try:
+        await cb.message.edit_text(text, reply_markup=bfwd_dest_list_menu(dests), parse_mode="HTML")
+    except Exception:
+        await cb.message.answer(text, reply_markup=bfwd_dest_list_menu(dests), parse_mode="HTML")
+
+
+@router.callback_query(F.data == "bfwd:add_dest")
+async def cb_bfwd_add_dest(cb: types.CallbackQuery, state: FSMContext):
+    if not _bfwd_guard(cb.from_user.id):
+        await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
+        return
+    await cb.answer()
+    await cb.message.answer(
+        "➕ <b>افزودن گروه مقصد</b>\n\n"
+        "لینک، یوزرنیم یا آیدی عددی گروه مقصد رو بفرست:\n"
+        "<code>https://t.me/groupname</code>\n"
+        "<code>@groupname</code>\n"
+        "<code>-100xxxxxxxxxx</code>",
+        reply_markup=cancel_menu(),
+        parse_mode="HTML",
+    )
+    await state.set_state(_BfwdState.waiting_dest)
+
+
+@router.message(StateFilter(_BfwdState.waiting_dest))
+async def bfwd_receive_dest(msg: types.Message, state: FSMContext):
+    if msg.from_user.id != _BFWD_OWNER_ID:
+        return
+    raw = (msg.text or "").strip()
+    if not raw:
+        await msg.answer("❌ ورودی معتبر نیست. لینک یا آیدی گروه رو بفرست.")
+        return
+
+    ref = db.parse_group_ref(raw)
+    if not ref:
+        await msg.answer(
+            "❌ فرمت نامعتبر. مثال:\n"
+            "<code>@username</code> یا <code>-100xxxxxxxxxx</code>",
+            parse_mode="HTML",
+        )
+        return
+
+    dests = _bfwd_get_dests()
+    ref_str = str(ref)
+    if ref_str in dests:
+        await msg.answer(f"⚠️ این گروه قبلاً در لیست هست:\n<code>{ref_str}</code>", parse_mode="HTML")
+        await state.clear()
+        return
+
+    dests.append(ref_str)
+    _bfwd_set_dests(dests)
+    await state.clear()
+    await msg.answer(
+        f"✅ گروه مقصد اضافه شد: <code>{ref_str}</code>\n"
+        f"📋 تعداد کل گروه‌های مقصد: <b>{len(dests)}</b>",
+        reply_markup=bfwd_dest_list_menu(dests),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data.startswith("bfwd:del_dest:"))
+async def cb_bfwd_del_dest(cb: types.CallbackQuery):
+    if not _bfwd_guard(cb.from_user.id):
+        await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
+        return
+    target = cb.data[len("bfwd:del_dest:"):]
+    dests  = _bfwd_get_dests()
+    if target in dests:
+        dests.remove(target)
+        _bfwd_set_dests(dests)
+        await cb.answer(f"🗑 حذف شد: {target}", show_alert=False)
+    else:
+        await cb.answer("⚠️ گروه در لیست پیدا نشد.", show_alert=True)
+        return
+    text = (
+        "📋 <b>گروه‌های مقصد فروارد</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        + (("\n".join(f"• <code>{d}</code>" for d in dests)) if dests
+           else "❌ هیچ گروهی تنظیم نشده") +
+        "\n\n👇 برای حذف روی گروه کلیک کن یا گروه جدید اضافه کن:"
+    )
+    try:
+        await cb.message.edit_text(text, reply_markup=bfwd_dest_list_menu(dests), parse_mode="HTML")
+    except Exception:
+        pass
+
+
+# ── Delay setting ──────────────────────────────────────────────────
+
+@router.callback_query(F.data == "bfwd:set_delay")
+async def cb_bfwd_set_delay(cb: types.CallbackQuery, state: FSMContext):
+    if not _bfwd_guard(cb.from_user.id):
+        await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
+        return
+    cur = int(db.get_setting("bfwd_delay_sec", "5"))
+    await cb.answer()
+    await cb.message.answer(
+        f"⏱ <b>تاخیر بین هر فروارد (ثانیه)</b>\n\n"
+        f"مقدار فعلی: <b>{cur} ثانیه</b>\n\n"
+        f"عدد ثانیه رو بفرست. مثال: <code>10</code>",
+        reply_markup=cancel_menu(),
+        parse_mode="HTML",
+    )
+    await state.set_state(_BfwdState.waiting_delay)
+
+
+@router.message(StateFilter(_BfwdState.waiting_delay))
+async def bfwd_receive_delay(msg: types.Message, state: FSMContext):
+    if msg.from_user.id != _BFWD_OWNER_ID:
+        return
+    raw = (msg.text or "").strip().translate(_FA_DIGITS)
+    if not raw.isdigit() or int(raw) < 1:
+        await msg.answer("❌ عدد معتبر وارد کن (حداقل ۱). مثال: <code>10</code>", parse_mode="HTML")
+        return
+    db.set_setting("bfwd_delay_sec", raw)
+    await state.clear()
+    await msg.answer(
+        f"✅ تاخیر تنظیم شد: <b>{raw} ثانیه</b>",
+        reply_markup=main_menu(),
+        parse_mode="HTML",
+    )
+
+
+# ── Core loop ─────────────────────────────────────────────────────
+
+async def _bfwd_join_all_dests(bot: "Bot", admin_chat_id: int, dests: list[str]) -> None:
+    """
+    وقتی فروارد شروع میشه، یک‌بار با اولین اکانت معتبر
+    همه گروه‌های مقصد رو جوین می‌کنه — قبل از شروع loop اصلی.
+    """
+    from core.engine import make_client
+    from core.entity import resolve_group_entity
+
+    accounts = db.get_all_accounts()
+    if not accounts:
+        return
+
+    client = None
+    phone = None
+    for acc in accounts:
+        phone = acc["phone"]
+        try:
+            client = make_client(db.get_session(phone), phone=phone)
+            await _asyncio.wait_for(client.connect(), timeout=20)
+            if await client.is_user_authorized():
+                break
+            await client.disconnect()
+            client = None
+        except Exception:
+            if client:
+                try:
+                    await client.disconnect()
+                except Exception:
+                    pass
+            client = None
+
+    if not client:
+        return
+
+    joined_ok = []
+    joined_fail = []
+    try:
+        for dest_ref in dests:
+            try:
+                entity = await resolve_group_entity(client, dest_ref, timeout=15)
+                ok, reason = await _bfwd_ensure_joined(client, entity, phone)
+                if ok:
+                    joined_ok.append(dest_ref)
+                else:
+                    joined_fail.append(f"{dest_ref}: {reason}")
+                await _asyncio.sleep(2)
+            except Exception as exc:
+                joined_fail.append(f"{dest_ref}: {exc}")
+    finally:
+        try:
+            await client.disconnect()
+        except Exception:
+            pass
+
+    # گزارش به ادمین
+    lines = [f"✅ جوین شد ({len(joined_ok)}/{len(dests)} گروه مقصد):"]
+    for d in joined_ok:
+        lines.append(f"  • <code>{d}</code>")
+    if joined_fail:
+        lines.append(f"\n⚠️ جوین fail ({len(joined_fail)}):")
+        for f_ in joined_fail:
+            lines.append(f"  • {f_[:120]}")
+    lines.append("\n▶️ <b>فروارد شروع شد.</b>")
+    try:
+        await bot.send_message(admin_chat_id, "\n".join(lines), parse_mode="HTML")
+    except Exception:
+        pass
+
+
+async def _bfwd_loop(admin_chat_id: int, bot: "Bot", g1, g2, initial_dests: list):
+    """
+    هر دور: یک اکانت انتخاب میشه، آخرین پیام از گروه ۱ یا ۲ گرفته میشه
+    و به تمام گروه‌های مقصد فروارد میشه. اکانت بعدی دور بعد.
+    قبل از شروع loop، همه گروه‌های مقصد رو جوین می‌کنه.
+    """
+    global _bfwd_stats
+
+    from core.engine import make_client
+    from core.entity import resolve_group_entity
+
+    # ── جوین همه مقاصد قبل از شروع loop ──────────────────────────
+    start_dests = _bfwd_get_dests()
+    if start_dests:
+        await _bfwd_join_all_dests(bot, admin_chat_id, start_dests)
+    # ───────────────────────────────────────────────────────────────
+
+    acc_index = 0
+    src_toggle = 0  # چرخش بین گروه ۱ و ۲ به عنوان منبع
+
+    while True:
+        # گروه‌های مقصد رو از DB می‌خونیم (ممکنه در حین اجرا تغییر کنه)
+        dests = _bfwd_get_dests()
+        if not dests:
+            await _asyncio.sleep(10)
+            continue
+
+        accounts = db.get_all_accounts()
+        if not accounts:
+            await _asyncio.sleep(10)
+            continue
+
+        _bfwd_stats["round"] += 1
+
+        acc_index = acc_index % len(accounts)
+        acc       = accounts[acc_index]
+        acc_index += 1
+
+        delay = int(db.get_setting("bfwd_delay_sec", "5"))
+        phone = acc["phone"]
+
+        # انتخاب منبع: گروه ۱ یا گروه ۲ (یکی در میان)
+        src_groups = [x for x in [g1, g2] if x]
+        if not src_groups:
+            await _asyncio.sleep(10)
+            continue
+        src_group  = src_groups[src_toggle % len(src_groups)]
+        src_toggle += 1
+
+        await _asyncio.sleep(0)
+
+        client = None
+        try:
+            client = make_client(db.get_session(phone), phone=phone)
+            await _asyncio.wait_for(client.connect(), timeout=20)
+
+            if not await client.is_user_authorized():
+                _bfwd_stats["errors"]    += 1
+                _bfwd_stats["last_error"] = f"{phone}: session نامعتبر"
+                log.warning(f"[bfwd] {phone}: unauthorized")
+            else:
+                ok, reason = await _bfwd_one_account(client, acc, src_group, dests)
+                if ok:
+                    _bfwd_stats["forwarded"] += 1
+                else:
+                    _bfwd_stats["errors"]    += 1
+                    _bfwd_stats["last_error"] = f"{phone}: {reason}"
+
+        except _asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            _bfwd_stats["errors"]    += 1
+            _bfwd_stats["last_error"] = f"{phone}: {exc}"
+            log.warning(f"[bfwd] {phone}: {exc}")
+        finally:
+            if client:
+                try:
+                    await client.disconnect()
+                except Exception:
+                    pass
+
+        await _asyncio.sleep(max(1, delay))
+
+
+async def _bfwd_ensure_joined(client, entity, phone: str) -> tuple[bool, str]:
+    """
+    قبل از هر فروارد، مطمئن میشه اکانت عضو گروه هست.
+    اول get_permissions چک میشه (ارزون‌تر از join زدن کور)،
+    اگه عضو نبود JoinChannelRequest می‌زنه.
+    خطاهای 'قبلاً عضوعه' / دعوت خصوصی بدون دسترسی رو جدا مدیریت می‌کنه.
+    """
+    from telethon.tl.functions.channels import JoinChannelRequest
+    from telethon.errors import (
+        UserAlreadyParticipantError,
+        ChannelPrivateError,
+        InviteHashExpiredError,
+        InviteHashInvalidError,
+        UserBannedInChannelError,
+        ChatAdminRequiredError,
+        FloodWaitError,
+    )
+
+    try:
+        perms = await client.get_permissions(entity)
+        if perms and getattr(perms, "is_banned", False):
+            return False, "اکانت از این گروه بن شده"
+        if perms:
+            return True, "already_member"
+    except Exception:
+        pass  # عضو نیست یا نمیشه چک کرد، میریم سراغ جوین
+
+    try:
+        await client(JoinChannelRequest(entity))
+        await _asyncio.sleep(2)
+        return True, "joined"
+    except UserAlreadyParticipantError:
+        return True, "already_member"
+    except FloodWaitError as exc:
+        return False, f"FloodWait روی جوین: {exc.seconds}s"
+    except (ChannelPrivateError, InviteHashExpiredError, InviteHashInvalidError) as exc:
+        return False, f"گروه خصوصیه/لینک نامعتبره: {exc}"
+    except UserBannedInChannelError:
+        return False, "اکانت از این گروه بن شده"
+    except ChatAdminRequiredError:
+        return False, "نیاز به دسترسی ادمین برای جوین (گروه بسته‌ست)"
+    except Exception as exc:
+        err_txt = str(exc).lower()
+        if "already" in err_txt and "participant" in err_txt:
+            return True, "already_member"
+        return False, f"جوین fail: {type(exc).__name__}: {str(exc)[:150]}"
+
+
+async def _bfwd_one_account(client, acc, src_group, dests: list[str]) -> tuple[bool, str]:
+    """
+    - عضویت در گروه مبدأ تضمین میشه
+    - از src_group آخرین پیام رو می‌گیره
+    - به تمام گروه‌های مقصد فروارد می‌کنه
+    - عضویت مقصدها قبلاً (در شروع) انجام شده، اینجا فقط فروارد می‌کنه
+    - اگه جوین اجباری داشت، اول جوین می‌کنه بعد فروارد
+    """
+    from core.entity import resolve_group_entity
+
+    phone = acc["phone"]
+
+    # --- resolve src ---
+    try:
+        src_entity = await resolve_group_entity(client, src_group, timeout=15)
+    except Exception as exc:
+        return False, f"resolve منبع fail: {exc}"
+
+    # --- عضویت در گروه مبدأ (هر دور چک میشه چون اکانت ممکنه فرق کنه) ---
+    ok_src_join, src_join_reason = await _bfwd_ensure_joined(client, src_entity, phone)
+    if not ok_src_join:
+        return False, f"عضویت در گروه مبدأ fail: {src_join_reason}"
+
+    # --- دریافت آخرین پیام قابل فروارد ---
+    src_msg = None
+    try:
+        async for m in client.iter_messages(src_entity, limit=50):
+            if m.text or m.media:
+                src_msg = m
+                break
+    except Exception as exc:
+        return False, f"خوندن پیام منبع fail: {exc}"
+
+    if src_msg is None:
+        return False, "هیچ پیام قابل فروارد در ۵۰ پیام اخیر منبع پیدا نشد"
+
+    # --- فروارد به تمام مقاصد ---
+    success_count = 0
+    last_err      = ""
+
+    for dest_ref in dests:
+        try:
+            dest_entity = await resolve_group_entity(client, dest_ref, timeout=15)
+        except Exception as exc:
+            last_err = f"resolve {dest_ref} fail: {exc}"
+            log.warning(f"[bfwd] {phone}: {last_err}")
+            continue
+
+        # عضویت مقصد قبلاً در شروع انجام شده — مستقیم فروارد می‌کنیم
+        for attempt in range(1, 3):
+            try:
+                await client.forward_messages(dest_entity, src_msg)
+                success_count += 1
+                break
+
+            except Exception as exc:
+                err_name = type(exc).__name__
+                err_txt  = str(exc)
+
+                if "ForwardsRestricted" in err_name or "CHAT_FORWARDS_RESTRICTED" in err_txt.upper():
+                    last_err = f"{dest_ref}: فروارد ممنوعه (محافظت محتوا فعاله)"
+                    log.warning(f"[bfwd] {phone}: {last_err}")
+                    break
+
+                # جوین اجباری
+                if attempt == 1:
+                    await _asyncio.sleep(3)
+                    try:
+                        bot_msg = await _fwd_detect_forced_join(client, dest_entity, phone)
+                    except Exception:
+                        bot_msg = None
+
+                    if bot_msg:
+                        joined = await _fwd_join_channels_from_msg(client, bot_msg)
+                        log.info(f"[bfwd] {phone} → {dest_ref}: جوین {len(joined)} کانال، retry")
+                        await _asyncio.sleep(3)
+                        continue  # retry
+
+                last_err = f"{dest_ref}: {err_name}: {err_txt[:150]}"
+                log.warning(f"[bfwd] {phone}: {last_err}")
+                break
+
+        await _asyncio.sleep(1)
+
+    if success_count == 0:
+        return False, last_err or "همه مقاصد fail شدن"
+    return True, "ok"
+
+
+# ═══════════════════════════════════════════════════════════════════
+# END BROADCAST FORWARD
+# ═══════════════════════════════════════════════════════════════════
 
 
 @router.callback_query(F.data == "ep:menu")
