@@ -1,4 +1,4 @@
-"""کیبوردها — aiogram 3"""
+                          
 from aiogram.types import (
     ReplyKeyboardMarkup, KeyboardButton,
     InlineKeyboardMarkup, InlineKeyboardButton,
@@ -18,7 +18,7 @@ def main_menu() -> ReplyKeyboardMarkup:
 
 
 def use_members_menu() -> InlineKeyboardMarkup:
-    """منوی استفاده از اکانت‌ها (بدون ربات ممبر گیر)"""
+                                                       
     b = InlineKeyboardBuilder()
     b.button(text="🚀 استارت ربات",          callback_data="mem:start_bot")
     b.button(text="👥 عضو شدن توی گروه",     callback_data="mem:join_group")
@@ -31,7 +31,7 @@ def use_members_menu() -> InlineKeyboardMarkup:
 
 
 def forward_relay_menu(running: bool) -> InlineKeyboardMarkup:
-    """منوی فالیت در گروه‌ها"""
+                               
     b = InlineKeyboardBuilder()
     if running:
         b.button(text="⏹ خاموش کردن فالیت",  callback_data="fwd:stop")
@@ -45,7 +45,7 @@ def forward_relay_menu(running: bool) -> InlineKeyboardMarkup:
 
 
 def forward_relay_settings_menu(delay: int) -> InlineKeyboardMarkup:
-    """منوی تنظیمات فالیت"""
+                            
     b = InlineKeyboardBuilder()
     b.button(text=f"⏱ تاخیر بین فوروارد: {delay} ثانیه", callback_data="fwd:set_delay")
     b.button(text="🔙 برگشت",                              callback_data="fwd:menu")
@@ -54,7 +54,7 @@ def forward_relay_settings_menu(delay: int) -> InlineKeyboardMarkup:
 
 
 def fixed_channel_confirm_menu(channel_username: str) -> InlineKeyboardMarkup:
-    """منوی تأیید/رد کانال ثابت"""
+                                  
     b = InlineKeyboardBuilder()
     b.button(text="✅ تایید",  callback_data=f"fch:confirm:{channel_username}")
     b.button(text="❌ رد",     callback_data="fch:reject")
@@ -63,7 +63,7 @@ def fixed_channel_confirm_menu(channel_username: str) -> InlineKeyboardMarkup:
 
 
 def fixed_channels_list_menu(channels: list[dict]) -> InlineKeyboardMarkup:
-    """لیست کانال‌های ثابت با دکمه‌های اجرا و حذف"""
+                                                    
     b = InlineKeyboardBuilder()
     for ch in channels:
         slug = ch["username"]
@@ -85,7 +85,7 @@ def fixed_channels_list_menu(channels: list[dict]) -> InlineKeyboardMarkup:
 
 
 def fixed_channel_actions_menu(channel_username: str) -> InlineKeyboardMarkup:
-    """منوی عملیات روی یک کانال ثابت (نگه داشته برای سازگاری)"""
+                                                                
     b = InlineKeyboardBuilder()
     b.button(text="▶️ اجرا (جوین + ویو + ری‌اکشن)", callback_data=f"fch:run:{channel_username}")
     b.button(text="🗑 حذف این کانال",                callback_data=f"fch:del:{channel_username}")
@@ -95,7 +95,7 @@ def fixed_channel_actions_menu(channel_username: str) -> InlineKeyboardMarkup:
 
 
 def forced_join_menu(enabled: bool) -> InlineKeyboardMarkup:
-    """منوی اصلی جوین توی جوین اجباری"""
+                                        
     b = InlineKeyboardBuilder()
     status_text = "✅ فعال" if enabled else "❌ غیرفعال"
     b.button(text=f"▶️ اجرای جوین اجباری",   callback_data="fj:run")
@@ -107,7 +107,7 @@ def forced_join_menu(enabled: bool) -> InlineKeyboardMarkup:
 
 
 def forced_join_settings_menu(join_interval_min: int = 10, batch_size: int = 5) -> InlineKeyboardMarkup:
-    """منوی تنظیمات جوین توی جوین اجباری"""
+                                           
     b = InlineKeyboardBuilder()
     b.button(text="🔛 خاموش/روشن جوین",                        callback_data="fj:toggle")
     b.button(text=f"⏱ فاصله جوین: {join_interval_min} دقیقه",  callback_data="fj:set_join_interval")
@@ -203,7 +203,7 @@ def settings_menu() -> InlineKeyboardMarkup:
 
 
 def smart_scheduler_menu(mode: str) -> InlineKeyboardMarkup:
-    """منوی مدیریت شیفت هوشمند"""
+                                 
     b = InlineKeyboardBuilder()
     if mode == "auto":
 
@@ -219,7 +219,7 @@ def smart_scheduler_menu(mode: str) -> InlineKeyboardMarkup:
 
 
 def viewguard_menu() -> InlineKeyboardMarkup:
-    """منوی تنظیمات ViewGuard"""
+                                
     b = InlineKeyboardBuilder()
     b.button(text="📊 آمار لحظه‌ای",        callback_data="vg:stats")
     b.button(text="🔄 ریست آمار امروز",     callback_data="vg:reset")
@@ -232,7 +232,7 @@ def viewguard_menu() -> InlineKeyboardMarkup:
 
 
 def group_menu(group2=None) -> InlineKeyboardMarkup:
-    """group2: ref گروه دوم (str/int) یا None — برای نمایش وضعیت دکمه."""
+                                                                         
     b = InlineKeyboardBuilder()
     b.button(text="✏️ تنظیم گروه اول",         callback_data="grp:set")
     if group2:
@@ -253,7 +253,7 @@ def group_menu(group2=None) -> InlineKeyboardMarkup:
 
 
 def shift_timing_menu() -> InlineKeyboardMarkup:
-    """منوی پیش‌فرض‌های بازه شیفت"""
+                                    
     b = InlineKeyboardBuilder()
     presets = [
         ("⚡ ۵-۱۰ دقیقه",   "5",  "10"),
@@ -271,7 +271,7 @@ def shift_timing_menu() -> InlineKeyboardMarkup:
 
 
 def num_shifts_menu(current: int) -> InlineKeyboardMarkup:
-    """منوی تغییر تعداد شیفت‌ها با دکمه‌های + و -"""
+                                                    
     b = InlineKeyboardBuilder()
     if current > 1:
         b.button(text=f"➖ کم کردن  ({current - 1})", callback_data=f"ns:set:{current - 1}")
@@ -284,7 +284,7 @@ def num_shifts_menu(current: int) -> InlineKeyboardMarkup:
 
 
 def shift_select_menu(current: int, num_shifts: int = 0) -> InlineKeyboardMarkup:
-    """منوی انتخاب شیفت فعال (داینامیک) + حالت همه شیفت‌ها (0)"""
+                                                                 
     if num_shifts <= 0:
         try:
             from core.pool import POOL
@@ -316,7 +316,7 @@ def accounts_menu() -> InlineKeyboardMarkup:
 
 
 def edit_profiles_menu() -> InlineKeyboardMarkup:
-    """منوی تغییر مشخصات اکانت‌ها"""
+                                    
     b = InlineKeyboardBuilder()
     b.button(text="📝 نام اکانت‌ها",          callback_data="ep:names")
     b.button(text="📄 بیو اکانت‌ها",          callback_data="ep:bios")
@@ -343,7 +343,7 @@ def cancel_menu() -> InlineKeyboardMarkup:
 
 
 def add_method_menu() -> InlineKeyboardMarkup:
-    """انتخاب روش افزودن اکانت: شماره، سشن متنی، یا فایل سشن"""
+                                                               
     b = InlineKeyboardBuilder()
     b.button(text="📱 افزودن با شماره",           callback_data="add:method:phone")
     b.button(text="🔑 افزودن با String Session",  callback_data="add:method:session")

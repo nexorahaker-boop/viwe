@@ -1,4 +1,4 @@
-"""پیش‌گرم کردن entity cache برای همه اکانت‌ها"""
+                                                 
 import asyncio, sys
 sys.path.insert(0, '/root/tg_master_bot')
 from config import Config

@@ -1,17 +1,17 @@
-"""
-ViewGuard — جلوگیری از view_limit با شبیه‌سازی رفتار طبیعی کاربر
-
-مشکل اصلی:
-  تلگرام وقتی می‌بینه یه اکانت با pattern ثابت و سریع GetMessagesViewsRequest
-  میزنه، view_limit میده. راه‌حل: هر اکانت باید مثل یه کاربر واقعی رفتار کنه.
-
-استراتژی‌ها:
-  1. هر اکانت روزانه سهمیه ویو داره (نه بیشتر از MAX_VIEWS_PER_DAY)
-  2. هر اکانت روی هر پست فقط یه بار ویو میزنه (تکرار نمیشه)
-  3. تاخیر بین ویوهای هر اکانت: حداقل MIN_GAP_SEC ثانیه
-  4. اکانت‌های مختلف با آفست زمانی متفاوت ویو میزنن (نه همه با هم)
-  5. اگه اکانت flood خورد، cooldown خودکار میشه
-"""
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+   
 
 import time as _time
 import random
@@ -28,7 +28,7 @@ SEEN_MSG_TTL        = 86400
 
 
 class _AccountState:
-    """وضعیت هر اکانت برای view_guard"""
+                                        
     __slots__ = ("last_view_at", "views_today", "day_key",
                  "flood_until", "seen_msgs", "seen_times")
 
@@ -42,24 +42,24 @@ class _AccountState:
 
 
 class ViewGuard:
-    """
-    نگهبان ویو — هر اکانت باید از اینجا اجازه بگیره.
-
-    استفاده:
-        guard = ViewGuard()
-
-        # قبل از ویو:
-        ok, wait = guard.can_view(phone, msg_id)
-        if not ok:
-            # skip یا صبر کن
-            pass
-
-        # بعد از ویو موفق:
-        guard.on_view_ok(phone, msg_id)
-
-        # بعد از flood:
-        guard.on_flood(phone, seconds)
-    """
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+       
 
     def __init__(self):
         self._state: dict[str, _AccountState] = defaultdict(_AccountState)
@@ -85,11 +85,11 @@ class ViewGuard:
                 del st.seen_times[mid]
 
     def can_view(self, phone: str, msg_id: int) -> tuple[bool, float]:
-        """
-        بررسی اینکه آیا این اکانت می‌تونه الان ویو بزنه.
-        برمیگردونه: (مجاز_هست, چقدر_صبر_کنه)
-        اگه مجاز نیست، wait > 0 یعنی بعداً ممکنه؛ wait == -1 یعنی skip کن.
-        """
+\
+\
+\
+\
+           
         st = self._st(phone)
         self._reset_day_if_needed(st)
         now = _time.time()
@@ -114,7 +114,7 @@ class ViewGuard:
         return True, 0.0
 
     def on_view_ok(self, phone: str, msg_id: int):
-        """ویو موفق بود — ثبت کن"""
+                                   
         st = self._st(phone)
         self._reset_day_if_needed(st)
         now = _time.time()
@@ -133,16 +133,16 @@ class ViewGuard:
                 pass
 
     def on_flood(self, phone: str, seconds: int):
-        """flood خورد — cooldown تنظیم کن"""
+                                            
         st = self._st(phone)
         cooldown = max(seconds, random.randint(FLOOD_COOLDOWN_MIN, FLOOD_COOLDOWN_MAX))
         st.flood_until = _time.time() + cooldown
 
     def eligible_phones(self, phones: list[str], msg_id: int) -> list[str]:
-        """
-        از لیست phones، فقط اونایی رو برمیگردونه که
-        واقعاً مجاز به ویو هستن (flood نیستن، سهمیه دارن، تکراری نیستن).
-        """
+\
+\
+\
+           
         result = []
         for p in phones:
             ok, wait = self.can_view(p, msg_id)
@@ -151,7 +151,7 @@ class ViewGuard:
         return result
 
     def stats(self) -> dict:
-        """آمار کلی برای debug"""
+                                 
         now = _time.time()
         flooded     = sum(1 for st in self._state.values() if st.flood_until > now)
         exhausted   = sum(1 for st in self._state.values() if st.views_today >= MAX_VIEWS_PER_DAY)
@@ -178,7 +178,7 @@ class ViewGuard:
 VIEW_GUARD = ViewGuard()
 
 def _load_settings_from_db():
-    """تنظیمات ذخیره‌شده رو از db بخونه (بعد از import db امن است)"""
+                                                                     
     global MAX_VIEWS_PER_DAY, MIN_GAP_SEC, MAX_GAP_SEC
     try:
         from core.db import db

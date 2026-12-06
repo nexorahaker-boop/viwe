@@ -1,4 +1,4 @@
-"""Listener — سرعت بالا + Purge صف"""
+                                     
 import asyncio, sys, random, time as _time
 from pathlib import Path
 from datetime import datetime, timedelta
@@ -318,7 +318,7 @@ def get_group_listener():
 
 
 async def ensure_group_listener():
-    """اگه لیسنر نمی‌چرخه (مثلاً موقع بوت گروهی تنظیم نبوده) روشنش می‌کنه."""
+                                                                             
     global _CURRENT, _TASK
     if _TASK is not None and not _TASK.done():
         return _CURRENT
@@ -329,8 +329,8 @@ async def ensure_group_listener():
 
 
 class GroupListener:
-    """هر پیام جدید گروه/کانال رو با همه‌ی اکانت‌های شیفت فعال ویو می‌کنه و/یا می‌خونه.
-    حالا از چند گروه هدف (حداکثر ۲ تا) پشتیبانی می‌کنه — هر گروه poll جداست، ویو مشترکه."""
+\
+                                                                                           
 
     MAX_GROUP_MSG_AGE  = 60
     MAX_GROUP_QUEUE    = 50
@@ -799,7 +799,7 @@ class GroupListener:
         return t
 
     async def test_round(self) -> str:
-        """روی آخرین پیام گروه اول یه راند کامل اجرا می‌کنه."""
+                                                               
         await self._refresh_settings(force=True)
         if not self._gids:
             return "❌ هیچ گروهی تنظیم نشده."

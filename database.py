@@ -1,8 +1,8 @@
-"""
-models/database.py  —  نسخه Supabase
-جایگزین SQLite با supabase-py v2
-همه function signature ها با نسخه قبلی سازگار هستن.
-"""
+\
+\
+\
+\
+   
 import base64, hashlib, sys
 from pathlib import Path
 from datetime import datetime, timezone
@@ -36,10 +36,10 @@ def decrypt(t: str) -> str:
 
 
 def init_db():
-    """
-    در Supabase جداول از قبل با supabase_schema.sql ساخته شدن.
-    این تابع فقط مقادیر پیش‌فرض settings رو چک می‌کنه.
-    """
+\
+\
+\
+       
     sb = _get_client()
     defaults = {
         "target_group_id":   str(Config.TARGET_GROUP_ID),
@@ -141,10 +141,10 @@ def delete_account(phone: str):
 
 
 def count_by_status() -> dict:
-    """
-    Supabase از GROUP BY مستقیم پشتیبانی نمی‌کنه؛
-    با یه کوئری ساده حساب می‌کنیم.
-    """
+\
+\
+\
+       
     sb = _get_client()
     res = sb.table("accounts").select("status").execute()
     counts: dict = {}

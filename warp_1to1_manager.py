@@ -1,4 +1,4 @@
-"""WARP 1:1 Manager — restart مرده‌ها، حفظ mapping"""
+                                                     
 import json, subprocess, time, shutil, re, random, os
 from pathlib import Path
 from datetime import datetime
@@ -79,7 +79,7 @@ def restart(d):
 
 
 def recreate(port, idx):
-    """ساخت مجدد"""
+                   
     d = POOL / f"w_{port}"
     if d.exists():
         subprocess.run(["pkill", "-9", "-f", str(d)], capture_output=True)

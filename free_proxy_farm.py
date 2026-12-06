@@ -1,9 +1,9 @@
-"""
-Proxy Farm — جمع‌آوری از منابع رایگان عمومی
-- 7 منبع مختلف
-- تست SOCKS5 + HTTP
-- Self-Healing هر ۵ دقیقه
-"""
+\
+\
+\
+\
+\
+   
 import asyncio
 import aiohttp
 import json
@@ -41,7 +41,7 @@ SOURCES = [
 
 
 async def fetch_source(session, url, ptype, kind):
-    """جمع‌آوری از یه منبع"""
+                             
     try:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as r:
             if r.status != 200:
@@ -66,7 +66,7 @@ async def fetch_source(session, url, ptype, kind):
 
 
 async def test_proxy(session, ptype, proxy_str, sem):
-    """تست یه proxy"""
+                      
     async with sem:
         try:
             host, port = proxy_str.split(":")
@@ -95,7 +95,7 @@ async def test_proxy(session, ptype, proxy_str, sem):
 
 
 async def collect_and_test():
-    """جمع‌آوری و تست همه"""
+                            
     print("═" * 60)
     print("  🌐 Proxy Farm — جمع‌آوری از منابع رایگان")
     print("═" * 60)

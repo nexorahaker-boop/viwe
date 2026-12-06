@@ -1,9 +1,9 @@
-"""
-تحلیل خودکار Rate Limit
-- کل لاگ رو می‌خونه
-- الگوی موفقیت/شکست رو پیدا می‌کنه
-- محدودیت دقیق هر اکانت رو حساب می‌کنه
-"""
+\
+\
+\
+\
+\
+   
 import sqlite3
 import re
 from datetime import datetime

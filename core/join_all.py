@@ -1,6 +1,6 @@
-"""
-عضویت همه اکانت‌های موجود در کانال هدف
-"""
+\
+\
+   
 import asyncio
 import sys
 from pathlib import Path

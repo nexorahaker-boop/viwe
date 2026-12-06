@@ -1,9 +1,9 @@
-"""
-Anti-Lock — ضد قفل هوشمند
-- views هر پست رو track می‌کنه
-- اگه ۳ پست آخر views<3 → listener pause
-- صبر هوشمند + resume
-"""
+\
+\
+\
+\
+\
+   
 import asyncio
 import time as _time
 import sys
@@ -26,14 +26,14 @@ class AntiLock:
         self.last_check = 0
 
     def record(self, msg_id, views):
-        """ثبت views پست"""
+                           
         self.recent_views.append((_time.time(), msg_id, views))
 
         if len(self.recent_views) > 10:
             self.recent_views = self.recent_views[-10:]
 
     def should_pause(self):
-        """آیا باید pause بشه؟"""
+                                 
         if len(self.recent_views) < 3:
             return False
 
@@ -44,13 +44,13 @@ class AntiLock:
         return False
 
     def should_resume(self):
-        """آیا باید resume بشه؟"""
+                                  
         if not self.paused:
             return False
         return _time.time() >= self.pause_until
 
     def pause(self):
-        """Pause listener"""
+                            
         self.paused = True
         self.pause_count += 1
 
@@ -60,7 +60,7 @@ class AntiLock:
                      f"rate-limit detected! pause {self.pause_duration}s (#{self.pause_count})")
 
     def resume(self):
-        """Resume listener"""
+                             
         self.paused = False
 
         self.pause_duration = max(self.pause_duration // 2, 300)
@@ -70,11 +70,11 @@ class AntiLock:
                      f"resumed | next pause: {self.pause_duration}s")
 
     def remaining_pause(self):
-        """چند ثانیه مونده"""
+                             
         return max(0, int(self.pause_until - _time.time()))
 
     def status(self):
-        """وضعیت"""
+                   
         return {
             "paused": self.paused,
             "remaining": self.remaining_pause(),

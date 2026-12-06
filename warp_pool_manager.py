@@ -1,11 +1,11 @@
-"""
-WARP Pool Manager — نسخه نهایی
-- همیشه 5-10 instance زنده
-- همه alive توی account_proxy (نه فقط active)
-- process مرده = restart
-- IP تکراری = نگه‌داشتن (fingerprint متفاوت)
-- تلاش IP جدید هر 5 دقیقه
-"""
+\
+\
+\
+\
+\
+\
+\
+   
 import json, subprocess, time, shutil, re, random, os
 from pathlib import Path
 from datetime import datetime
@@ -158,7 +158,7 @@ def create_instance(port, ep):
 
 
 def redistribute(all_alive):
-    """همه alive → account_proxy"""
+                                   
     global _last_redistribute
     _last_redistribute = time.time()
 

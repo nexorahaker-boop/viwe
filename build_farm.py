@@ -1,4 +1,4 @@
-"""Build Farm — تا 120 instance با صبر بین registerها"""
+                                                        
 import subprocess, time, re, random, json, sys, os, shutil
 from pathlib import Path
 from datetime import datetime
@@ -81,7 +81,7 @@ def restart(d):
 
 
 def create(port, idx):
-    """ساخت یه instance"""
+                          
     d = POOL / f"w_{port}"
     if d.exists():
         kill(d)
@@ -132,7 +132,7 @@ def create(port, idx):
 
 
 def build():
-    """ساخت تا رسیدن به TARGET"""
+                                 
     db.init_db()
     accounts = db.get_all_accounts()
     n_acc = len(accounts)
@@ -205,7 +205,7 @@ def build():
 
 
 def save_state():
-    """ذخیره state"""
+                     
     alive = []
     for d in POOL.glob("w_*"):
         if not d.is_dir(): continue
@@ -236,7 +236,7 @@ def save_state():
 
 
 def redist():
-    """توزیع round-robin"""
+                           
     try:
         state = json.loads(STATE.read_text())
         alive = []

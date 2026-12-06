@@ -1,4 +1,4 @@
-"""Join اکانت‌های غیر-عضو با invite link"""
+                                           
 import asyncio, sys
 sys.path.insert(0, '/root/tg_master_bot')
 from config import Config
@@ -13,7 +13,7 @@ TARGET_CHANNEL = "-1004441267101"
 
 
 async def check_member(phone):
-    """آیا عضو هست؟"""
+                      
     c = make_client(db.get_session(phone), phone=phone)
     try:
         await asyncio.wait_for(c.connect(), timeout=15)
@@ -31,7 +31,7 @@ async def check_member(phone):
 
 
 async def join_one(phone):
-    """Join با invite hash"""
+                             
     c = make_client(db.get_session(phone), phone=phone)
     try:
         await asyncio.wait_for(c.connect(), timeout=20)

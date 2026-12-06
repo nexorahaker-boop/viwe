@@ -1,4 +1,4 @@
-"""هندلرهای کامل ربات — aiogram 3"""
+                                    
 import asyncio
 import logging
 import sys
@@ -51,7 +51,7 @@ _FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567
 
 
 def _normalize_phone(raw: str) -> str | None:
-    """ارقام فارسی/عربی، فاصله، خط تیره و پیشوندهای 09xx / 98xx / 00xx رو به +E.164 تبدیل می‌کنه."""
+                                                                                                    
     s = raw.translate(_FA_DIGITS)
     s = "".join(ch for ch in s if ch.isdigit() or ch == "+")
     if s.startswith("00"):
@@ -69,7 +69,7 @@ def _normalize_phone(raw: str) -> str | None:
 
 
 def _get_group_id():
-    """یوزرنیم (str) یا آیدی عددی (int) یا 0"""
+                                               
     return db.get_target_group()
 
 
@@ -354,7 +354,7 @@ async def cb_group(cb: types.CallbackQuery):
 
 
 async def _group_members_task(cb: types.CallbackQuery, group_id, mode: str):
-    """mode='join' عضو می‌کنه، mode='check' فقط عضویت رو چک می‌کنه. دلیل شکست‌ها رو گزارش می‌ده."""
+                                                                                                   
     if not group_id:
         await cb.message.answer("❌ گروه هدف تنظیم نشده")
         return
@@ -699,12 +699,12 @@ async def cb_fj_run(cb: types.CallbackQuery):
 
 
 async def _fj_run_task(cb: types.CallbackQuery, group_id):
-    """
-    ۱. هر اکانت توی گروه هدف یک پیام می‌فرسته
-    ۲. منتظر میمونه ربات @JOINEEJBARIBOT پیام بده (با دکمه‌های کانال)
-    ۳. اکانت‌ها عضو کانال‌های دکمه‌ای میشن
-    ۴. بعد از تایم مشخص (fj_leave_days) ترک می‌کنن (scheduler جدا)
-    """
+\
+\
+\
+\
+\
+       
     from core.engine import make_client
     from core.entity import resolve_group_entity
     from telethon.tl.functions.channels import JoinChannelRequest
@@ -822,7 +822,7 @@ async def _fj_run_task(cb: types.CallbackQuery, group_id):
 
 
 async def _fj_leave_all_task(cb: types.CallbackQuery):
-    """همه اکانت‌ها از همه گروه‌ها و کانال‌هایی که عضوشن لف میدن"""
+                                                                   
     from core.engine import make_client
     from telethon.tl.functions.channels import LeaveChannelRequest
     from telethon.tl.types import Channel, Chat
@@ -936,7 +936,7 @@ async def mem_start_bot_link(msg: types.Message, state: FSMContext):
 
 
 async def _start_bot_all_task(msg: types.Message, username: str, start_param: str | None):
-    """با همه اکانت‌ها یکی یکی /start می‌زنه روی ربات هدف با تاخیر."""
+                                                                      
     from core.engine import make_client
     from telethon.tl.functions.messages import StartBotRequest
     import random
@@ -1058,7 +1058,7 @@ async def mem_join_group_link(msg: types.Message, state: FSMContext):
 
 
 async def _join_target_group_all_task(msg: types.Message, group_target):
-    """با همه اکانت‌ها یکی یکی توی گروه هدف عضو می‌شه با تاخیر."""
+                                                                  
     from core.engine import make_client
     from core.entity import resolve_group_entity
     from telethon.tl.functions.channels import JoinChannelRequest
@@ -1305,7 +1305,7 @@ def _back_to_settings_kb():
 
 
 def _build_num_shifts_text(pool) -> str:
-    """متن نمایش وضعیت شیفت‌ها"""
+                                 
     total = len(pool.all_phones)
     per_shift = total // pool.num_shifts if pool.num_shifts else 0
     shift_lines = "\n".join(
@@ -1324,7 +1324,7 @@ def _build_num_shifts_text(pool) -> str:
 
 @router.callback_query(F.data.startswith("ns:set:"))
 async def cb_ns_set(cb: types.CallbackQuery):
-    """تغییر تعداد شیفت‌ها و توزیع خودکار اکانت‌ها"""
+                                                     
     if not is_admin(cb.from_user.id):
         await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
         return
@@ -1369,7 +1369,7 @@ async def cb_ns_set(cb: types.CallbackQuery):
 
 @router.callback_query(F.data == "ns:redistribute")
 async def cb_ns_redistribute(cb: types.CallbackQuery):
-    """توزیع مجدد اکانت‌ها روی شیفت‌های فعلی (بدون تغییر تعداد)"""
+                                                                  
     if not is_admin(cb.from_user.id):
         await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
         return

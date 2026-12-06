@@ -1,4 +1,4 @@
-"""Join اکانت‌های غیر-عضو به کانال"""
+                                     
 import asyncio, sys
 sys.path.insert(0, '/root/tg_master_bot')
 from config import Config
@@ -9,7 +9,7 @@ from telethon.tl.types import Channel
 
 
 async def try_join(phone, target):
-    """تلاش برای عضویت"""
+                         
     c = make_client(db.get_session(phone), phone=phone)
     try:
         await asyncio.wait_for(c.connect(), timeout=20)

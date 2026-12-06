@@ -1,6 +1,6 @@
-"""
-تست endpointهای جدید برای پیدا کردن IPهای متفاوت
-"""
+\
+\
+   
 import asyncio
 import sys
 import json
@@ -33,7 +33,7 @@ NEW_ENDPOINTS = [
 
 
 async def test_endpoint(ep):
-    """تست یه endpoint با یه کانفیگ موقت"""
+                                           
     import tempfile
     import subprocess
 

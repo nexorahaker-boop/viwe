@@ -1,73 +1,73 @@
 
-"""
-عضویت اجباریه سپر — ربات عمومی و رایگان جوین اجباری تلگرام (چند-مستاجری)
-نیازمندی‌ها: python-telegram-bot==22.8  (پایتون 3.10+)
-دیتابیس: Supabase (Postgres)
-نصب: pip install -r requirements.txt
-
-ساختار (نسخه‌ی چند-مستاجری):
-- هر کاربر می‌تواند خودش گروه(های) خودش را ثبت کند و برای هرکدام آیتم‌های
-  جوین اجباریِ مخصوص همان گروه تعریف کند (فقط در همان گروه اعمال می‌شود).
-- مالک اصلی ربات (SUPER_OWNER_ID) می‌تواند «آیتم سراسری» اضافه کند؛ این آیتم‌ها
-  به‌صورت خودکار برای همه‌ی گروه‌های ثبت‌شده در ربات اعمال می‌شوند.
-- ثبت گروه فقط توسط کسی ممکن است که در آن گروه واقعاً ادمین/مالک باشد
-  (با get_chat_member تایید می‌شود) تا کسی نتواند گروه دیگران را تصاحب کند.
-- ربات باید در گروه و در همه‌ی کانال/گروه‌های جوین اجباری، ادمین باشد.
-
-جدول‌های مورد نیاز در Supabase (SQL) — یک‌بار در SQL editor Supabase اجرا کنید:
-
-    create table if not exists groups (
-        group_id bigint primary key,
-        owner_user_id bigint not null,
-        title text,
-        warn_delete_seconds real,
-        created_at timestamptz not null default now()
-    );
-
-    create table if not exists channels (
-        id bigint generated always as identity primary key,
-        kind text not null default 'channel',       -- 'channel' | 'group' | 'bot'
-        chat_id text not null,                       -- آیدی عددی کانال/گروه یا یوزرنیم ربات (بدون @)
-        group_id bigint not null default 0,           -- 0 = سراسری (فقط مالک اصلی)، وگرنه آیدی گروه مالک این آیتم
-        owner_user_id bigint,                         -- کاربری که این آیتم را اضافه کرده
-        title text not null,
-        invite_link text not null,
-        expires_at timestamptz,
-        start_members bigint,
-        member_limit bigint,
-        quota_done boolean not null default false,
-        peak_members bigint not null default 0,
-        unique (chat_id, group_id)
-    );
-
-    create table if not exists texts (
-        key text not null,
-        group_id bigint not null default 0,
-        value text,
-        primary key (key, group_id)
-    );
-
-    create table if not exists bot_starts (
-        bot_username text not null,
-        user_id bigint not null,
-        started_at timestamptz not null default now(),
-        primary key (bot_username, user_id)
-    );
-
--- اگر از نسخه‌ی قبلی (تک‌گروهی) مهاجرت می‌کنید:
---   alter table channels add column if not exists group_id bigint not null default 0;
---   alter table channels add column if not exists owner_user_id bigint;
---   alter table channels drop constraint if exists channels_chat_id_key;
---   alter table channels add constraint channels_chat_id_group_id_key unique (chat_id, group_id);
---   alter table texts add column if not exists group_id bigint not null default 0;
---   alter table texts drop constraint if exists texts_pkey;
---   alter table texts add primary key (key, group_id);
-
-نکته‌ی مهم درباره‌ی آیتم از نوع «ربات»:
-دکمه‌ی ربات یک لینک مستقیم به t.me/BOT?start=... است. بررسی واقعی ممکن نیست؛
-وقتی کاربر دکمه‌ی «بررسی عضویت» را می‌زند، ورود او به همه‌ی ربات‌ها تایید و در
-جدول bot_starts ثبت می‌شود.
-"""
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+   
 
 import asyncio
 import html
@@ -188,7 +188,7 @@ async def get_group(group_id: int) -> Optional[dict]:
 
 
 async def get_group_by_chat(chat_id: int) -> Optional[dict]:
-    """نسخه‌ی پرکاربرد برای هندلر پیام گروه؛ کش مخصوص خودش دارد (هر پیام این را صدا می‌زند)."""
+                                                                                               
     hit = _group_lookup_cache.get(chat_id)
     if hit is not None and time.monotonic() - hit[0] < GROUP_LOOKUP_TTL_SECONDS:
         return hit[1]
@@ -206,7 +206,7 @@ async def get_groups_by_owner(user_id: int) -> list:
 
 
 async def register_group(group_id: int, owner_user_id: int, title: str) -> Optional[str]:
-    """در صورت موفقیت None برمی‌گرداند، وگرنه متن خطا."""
+                                                         
 
     def _run():
         supabase.table("groups").upsert(
@@ -268,7 +268,7 @@ async def add_item(
     owner_user_id: int,
     start_members: Optional[int] = None,
 ) -> Optional[str]:
-    """در صورت موفقیت None برمی‌گرداند، در صورت خطا متن خطا را برمی‌گرداند."""
+                                                                              
 
     def _run():
         payload = {
@@ -322,7 +322,7 @@ async def remove_item_by_id(item_id: int) -> bool:
 
 
 async def _fetch_items_for_group(group_id: int) -> list:
-    """آیتم‌های سراسری (مالک اصلی) + آیتم‌های مخصوص همین گروه."""
+                                                                 
     hit, cached = _cache_get(f"items:{group_id}")
     if hit:
         return cached
@@ -386,14 +386,14 @@ def describe_item_schedule(item: dict) -> str:
 
 
 async def list_items(group_id: int) -> list:
-    """آیتم‌های فعالِ جوین اجباری یک گروه (سراسری + مخصوص خودش؛ منقضی/تکمیل‌شده حذف می‌شوند)."""
+                                                                                                
     items = await _fetch_items_for_group(group_id)
     await _enforce_quotas(items)
     return [it for it in items if not item_is_expired(it)]
 
 
 async def list_all_items(group_id: int) -> list:
-    """همه‌ی آیتم‌های این گروه (شامل منقضی‌شده‌ها) برای پنل مدیریت."""
+                                                                      
     return await _fetch_items_for_group(group_id)
 
 
@@ -519,7 +519,7 @@ _DURATION_RE = re.compile(
 
 
 def parse_duration(text: str) -> Optional[timedelta]:
-    """مثال‌ها: 30m ، 12h ، 7d ، 90 دقیقه ، 2 روز ، فقط عدد = ساعت."""
+                                                                      
     match = _DURATION_RE.fullmatch(text.translate(_PERSIAN_DIGITS).strip().lower())
     if not match:
         return None
@@ -793,7 +793,7 @@ _bot_warned_users: set = set()
 
 
 async def is_group_staff(bot, chat_id: int, user_id: int, group_owner_id: Optional[int] = None) -> bool:
-    """مالک ثبت‌کننده‌ی گروه، مالک اصلی ربات و ادمین/مالک واقعی گروه (با کش ۲ دقیقه‌ای)."""
+                                                                                           
     if is_super_owner(user_id) or user_id == group_owner_id or user_id == ANONYMOUS_ADMIN_BOT_ID:
         return True
     now = time.monotonic()
@@ -938,7 +938,7 @@ async def _edit_warning_message(bot, group_id: int, chat_id: int, message_id: in
 
 
 async def on_chat_member_update(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """تایید خودکار عضویت وقتی کاربر در یک کانال/گروهِ جوین‌اجباری (گروهی یا سراسری) عضو می‌شود."""
+                                                                                                   
     cmu = update.chat_member
     if cmu is None:
         return

@@ -1,6 +1,6 @@
-"""
-چک می‌کنه هر اکانت عضو کانال هست یا نه
-"""
+\
+\
+   
 import asyncio
 import sys
 sys.path.insert(0, '/root/tg_master_bot')

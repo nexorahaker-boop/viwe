@@ -1,4 +1,4 @@
-"""WARP Farm — manager خودکار 118 instance"""
+                                             
 import json, subprocess, time, shutil, re, random, os
 from pathlib import Path
 from datetime import datetime

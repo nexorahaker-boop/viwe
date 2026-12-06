@@ -1,9 +1,9 @@
-"""
-نگهبان پروکسی‌ها v2
-- بار اول: به همه اکانت‌ها پورت سالم تخصیص می‌ده
-- هر ۳۰s: چک می‌کنه، اگه مرده بود سوییچ می‌کنه
-- IPهای جدید رو کشف می‌کنه
-"""
+\
+\
+\
+\
+\
+   
 import asyncio
 import hashlib
 import json
@@ -58,10 +58,10 @@ def _load_healthy():
 
 
 def _choose_port(phone, healthy, exclude_ports=None):
-    """
-    انتخاب پورت سالم — توزیع یکنواخت بین IPها
-    هر IP به اندازه سهمش (تعداد پورت / کل) انتخاب می‌شه
-    """
+\
+\
+\
+       
     ips = healthy.get("ips", [])
     ip_to_ports = healthy.get("ip_to_ports", {})
     if not ips:
@@ -215,7 +215,7 @@ class ProxyWatchdog:
                 return (port, "")
 
     async def _assign_new(self, healthy):
-        """به اکانت‌های بدون پورت، پورت تخصیص بده (بدون تکرار)"""
+                                                                 
         accounts = db.get_all_accounts()
         assigned = 0
 
@@ -241,7 +241,7 @@ class ProxyWatchdog:
                          f"✅ {assigned} اکانت پورت گرفت")
 
     async def _fix_dead(self, healthy_ports, healthy):
-        """سوییچ اکانت‌های پورت‌مرده"""
+                                       
         fixed = 0
         for phone, info in list(ACCOUNT_PROXY.items()):
             cur_port = info.get("port", 0)

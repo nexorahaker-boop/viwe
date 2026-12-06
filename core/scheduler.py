@@ -1,4 +1,4 @@
-"""Scheduler — swap شیفت‌ها با بازه تصادفی قابل تنظیم از ربات"""
+                                                                
 import asyncio, random, sys
 from pathlib import Path
 from datetime import datetime, timedelta
@@ -25,8 +25,8 @@ _INSTANCE = None
 
 
 def get_scheduler_instance():
-    """تنها نمونه‌ی واقعی scheduler رو برمیگردونه.
-    همه‌جا از این استفاده کن — نه AccountScheduler() مستقیم."""
+\
+                                                               
     global _INSTANCE
     if _INSTANCE is None:
         _INSTANCE = AccountScheduler()
@@ -34,7 +34,7 @@ def get_scheduler_instance():
 
 
 def _get_shift_range():
-    """بازه تایم شیفت رو از DB می‌خونه (ثانیه)"""
+                                                 
     try:
         mn = int(db.get_setting("shift_min_sec", Config.SHIFT_MIN_SEC))
         mx = int(db.get_setting("shift_max_sec", Config.SHIFT_MAX_SEC))
@@ -70,7 +70,7 @@ class AccountScheduler:
 
     @staticmethod
     def _record_activate(result: dict):
-        """نتیجه activate_shift رو در _STATE ذخیره می‌کنه"""
+                                                            
         _STATE["last_activate_result"] = {
             "total":     result.get("total", 0),
             "connected": result.get("connected", 0),
@@ -140,7 +140,7 @@ class AccountScheduler:
 
 
     async def rotate_now(self):
-        """چرخش دستی فوری — به loop اطلاع میده که دوباره نچرخونه."""
+                                                                    
         from core.pool import POOL
         old = POOL.active_shift
 
@@ -172,7 +172,7 @@ class AccountScheduler:
 
 
     def start(self):
-        """باید روی event loop اجرا بشه (بعد از asyncio.run شروع میشه)"""
+                                                                         
         if self._running:
             return                          
         try:

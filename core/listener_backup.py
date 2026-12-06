@@ -1,4 +1,4 @@
-"""Listener — سرعت بالا + Purge صف"""
+                                     
 import asyncio, sys, random, time as _time
 from pathlib import Path
 from datetime import datetime, timedelta
@@ -325,7 +325,7 @@ def get_group_listener():
 
 
 async def ensure_group_listener():
-    """اگه لیسنر نمی‌چرخه (مثلاً موقع بوت گروهی تنظیم نبوده) روشنش می‌کنه."""
+                                                                             
     global _CURRENT, _TASK
     if _TASK is not None and not _TASK.done():
         return _CURRENT
@@ -336,7 +336,7 @@ async def ensure_group_listener():
 
 
 class GroupListener:
-    """هر پیام جدید گروه/کانال رو با همه‌ی اکانت‌های شیفت فعال ویو می‌کنه و/یا می‌خونه."""
+                                                                                          
 
     MAX_GROUP_MSG_AGE  = 60                                          
     MAX_GROUP_QUEUE    = 50
@@ -431,7 +431,7 @@ class GroupListener:
 
 
     async def _warm_loop(self):
-        """entity گروه رو برای شیفت فعال و بعدی از قبل کش می‌کنه تا ویو تأخیر نخوره."""
+                                                                                       
         sem = asyncio.Semaphore(5)
 
         async def warm(phone):
@@ -459,7 +459,7 @@ class GroupListener:
 
 
     async def _pick_client(self):
-        """اولین اکانت سالمی که قبلاً نشکسته؛ اول اونایی که همین الان وصلن."""
+                                                                              
         now = _time.time()
         cands = [p for p in POOL.all_phones
                  if p not in POOL.blacklist and self._bad.get(p, 0) < now]
@@ -735,7 +735,7 @@ class GroupListener:
         return t
 
     async def test_round(self) -> str:
-        """روی آخرین پیام گروه یه راند کامل اجرا می‌کنه، بدون منتظر پیام جدید موندن."""
+                                                                                       
         await self._refresh_settings(force=True)
         await self._ensure_client()
         msgs = await asyncio.wait_for(self.client.get_messages(self.group_entity, limit=1), timeout=15)

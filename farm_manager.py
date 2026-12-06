@@ -1,10 +1,10 @@
-"""
-Farm Manager V3 — با هوش rate-limit
-- فقط هر 30 دقیقه 1 تلاش برای IP جدید
-- rate-limit cloudflare رو دور می‌زنه
-- اگه 3 بار متوالی IP تکراری داد، 2 ساعت صبر می‌کنه
-- endpoint تصادفی از 60 endpoint
-"""
+\
+\
+\
+\
+\
+\
+   
 import json, subprocess, time, shutil, re, random
 from pathlib import Path
 from datetime import datetime

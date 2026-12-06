@@ -1,4 +1,4 @@
-"""هندلرهای کامل ربات — aiogram 3"""
+                                    
 import asyncio
 import sys
 from datetime import datetime
@@ -45,7 +45,7 @@ _FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567
 
 
 def _normalize_phone(raw: str) -> str | None:
-    """ارقام فارسی/عربی، فاصله، خط تیره و پیشوندهای 09xx / 98xx / 00xx رو به +E.164 تبدیل می‌کنه."""
+                                                                                                    
     s = raw.translate(_FA_DIGITS)
     s = "".join(ch for ch in s if ch.isdigit() or ch == "+")
     if s.startswith("00"):
@@ -63,7 +63,7 @@ def _normalize_phone(raw: str) -> str | None:
 
 
 def _get_group_id():
-    """یوزرنیم (str) یا آیدی عددی (int) یا 0"""
+                                               
     return db.get_target_group()
 
 
@@ -348,7 +348,7 @@ async def cb_group(cb: types.CallbackQuery):
 
 
 async def _group_members_task(cb: types.CallbackQuery, group_id, mode: str):
-    """mode='join' عضو می‌کنه، mode='check' فقط عضویت رو چک می‌کنه. دلیل شکست‌ها رو گزارش می‌ده."""
+                                                                                                   
     if not group_id:
         await cb.message.answer("❌ گروه هدف تنظیم نشده")
         return

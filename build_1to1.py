@@ -1,9 +1,9 @@
-"""
-ساخت 78 instance WARP — یکی برای هر اکانت
-- هر instance endpoint متفاوت
-- صبر بین create
-- ذخیره در account_proxy (1:1)
-"""
+\
+\
+\
+\
+\
+   
 import subprocess, time, re, random, json, sys, os, shutil
 from pathlib import Path
 from datetime import datetime
@@ -57,7 +57,7 @@ def test(port, t=6):
 
 
 def create_one(idx, port):
-    """ساخت یه instance"""
+                          
     d = POOL / f"w_{port}"
     d.mkdir(parents=True, exist_ok=True)
 

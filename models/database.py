@@ -1,7 +1,7 @@
-"""
-models/database.py  —  نسخه Supabase
-جایگزین کامل SQLite — همه signature ها سازگار هستن.
-"""
+\
+\
+\
+   
 import base64, hashlib, sys
 from pathlib import Path
 from cryptography.fernet import Fernet
@@ -21,13 +21,13 @@ def _get_client() -> Client:
 
 
 def _reset_client():
-    """کلاینت Supabase فعلی رو دور می‌ریزه تا دفعه‌ی بعد یکی تازه (با کانکشن HTTP جدید) ساخته بشه."""
+                                                                                                     
     global _supabase
     _supabase = None
 
 
 def _is_connection_drop_error(e: Exception) -> bool:
-    """تشخیص خطاهای مربوط به قطع شدن کانکشن HTTP (قابل retry)."""
+                                                                 
     name = type(e).__name__
     msg = str(e)
     return (
@@ -41,15 +41,15 @@ def _is_connection_drop_error(e: Exception) -> bool:
 
 
 def _supabase_call(fn, *args, retries: int = 2, **kwargs):
-    """اجرای یک تابع Supabase با retry خودکار در صورت قطع شدن کانکشن.
-
-    بعضی وقت‌ها کانکشن keep-alive بین بات و Supabase توسط سرور یا
-    پروکسی بسته می‌شه (مخصوصاً بعد از بیکار بودن یا زدن پشت‌سرهم
-    چندتا درخواست توی یه حلقه). httpx تا وقتی درخواست بعدی رو نزنه
-    متوجه قطعی نمی‌شه و با ``RemoteProtocolError: Server disconnected``
-    fail می‌کنه. این تابع در این حالت کلاینت رو از نو می‌سازه و
-    درخواست رو دوباره امتحان می‌کنه.
-    """
+\
+\
+\
+\
+\
+\
+\
+\
+       
     last_err = None
     for attempt in range(retries):
         try:
@@ -78,7 +78,7 @@ def decrypt(t: str) -> str:
 
 
 def init_db():
-    """جداول از قبل در Supabase ساخته شدن — فقط مقادیر پیش‌فرض رو ست می‌کنه."""
+                                                                               
     sb = _get_client()
     defaults = {
         "target_group_id":   str(Config.TARGET_GROUP_ID),
@@ -102,7 +102,7 @@ def init_db():
 
 
 def migrate_shifts():
-    """هر اکانتی که شیفتش 1..4 نیست (A/B/C/D قدیمی یا خالی) رو بین ۴ شیفت متعادل پخش می‌کنه."""
+                                                                                               
     sb = _get_client()
     rows = sb.table("accounts").select("id, phone, shift").order("id").execute().data or []
     buckets = {"1": 0, "2": 0, "3": 0, "4": 0}
@@ -122,7 +122,7 @@ def migrate_shifts():
 
 
 def set_status_bulk(phones: list, status: str, only_from=("online", "idle")):
-    """وضعیت چند اکانت رو با چند درخواست دسته‌ای عوض می‌کنه، بدون دست‌زدن به flood/error."""
+                                                                                            
     if not phones:
         return
     sb = _get_client()
@@ -157,7 +157,7 @@ _FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567
 
 
 def normalize_group_id(n: int) -> int:
-    """آیدی سوپرگروه/کانال همیشه -100xxxxxxxxxx ـه. اگه منفی‌ش افتاده باشه (1004488904522) درستش می‌کنه."""
+                                                                                                           
     n = int(n or 0)
     if n > 0 and str(n).startswith("100") and len(str(n)) >= 12:
         return -n
@@ -168,10 +168,10 @@ _INVITE_HASH_RE = _re.compile(r"^[A-Za-z0-9_\-]{4,64}$")
 
 
 def parse_group_ref(raw):
-    """ورودی کاربر رو به یوزرنیم (str)، آیدی عددی (int) یا لینک دعوت خصوصی (str با پیشوند invite:) تبدیل می‌کنه.
-    نامعتبر => None.
-    قبول می‌کنه: @name | name | t.me/name | https://t.me/name | t.me/c/123/45 |
-                 -100123... | 100123... | t.me/+HASH | t.me/joinchat/HASH | HASH خام لینک دعوت"""
+\
+\
+\
+                                                                                                 
     s = str(raw or "").strip().translate(_FA_DIGITS).strip("/ ")
     if not s:
         return None
@@ -213,7 +213,7 @@ def fmt_group(ref) -> str:
 
 
 def get_target_group():
-    """اول تنظیم ربات (دیتابیس)، اگه نبود env. خروجی: str (یوزرنیم) یا int (آیدی) یا 0."""
+                                                                                          
     v = get_setting("target_group_id", 0)
     ref = parse_group_ref(v) if v not in (None, "", 0, "0") else None
     if not ref:
@@ -225,8 +225,8 @@ get_target_group_id = get_target_group
 
 
 def get_target_groups() -> list:
-    """لیست همه گروه‌های هدف فعال (حداکثر ۲ تا).
-    خروجی: [ref1] یا [ref1, ref2] یا [] — هیچ‌وقت None نیست."""
+\
+                                                               
     refs = []
     primary = get_target_group()
     if primary:
@@ -240,7 +240,7 @@ def get_target_groups() -> list:
 
 
 def get_target_group2():
-    """گروه هدف دوم — str/int یا None."""
+                                         
     v = get_setting("target_group_id_2", "")
     if not v or v in ("", "0"):
         return None
@@ -248,7 +248,7 @@ def get_target_group2():
 
 
 def set_target_group2(ref):
-    """ست یا پاک‌کردن گروه دوم. ref=None یا ref=0 → پاک می‌کنه."""
+                                                                  
     if ref is None or ref == 0:
         set_setting("target_group_id_2", "")
     else:
@@ -256,7 +256,7 @@ def set_target_group2(ref):
 
 
 def _fetch_all(table: str, columns: str = "*", order: str | None = None, page: int = 1000) -> list[dict]:
-    """همه ردیف‌ها — Supabase پیش‌فرض فقط ۱۰۰۰ ردیف برمی‌گردونه."""
+                                                                   
     out: list[dict] = []
     start = 0
     while True:
@@ -274,7 +274,7 @@ def _fetch_all(table: str, columns: str = "*", order: str | None = None, page: i
 
 
 def add_account(phone: str, ss: str, pp: int | None = None, added_by: int | None = None) -> int:
-    """added_by: آیدی عددی ادمینی که این اکانت رو اضافه کرده — برای بکاپ‌گیری تفکیکی."""
+                                                                                        
     sb = _get_client()
     try:
         _ns = int(get_setting("num_shifts", 4) or 4)
@@ -312,7 +312,7 @@ def add_account(phone: str, ss: str, pp: int | None = None, added_by: int | None
 
 
 def get_accounts_by_admin(admin_id: int) -> list[dict]:
-    """اکانت‌هایی که این ادمین اضافه کرده (فقط اونایی که session دارن)."""
+                                                                          
     return [
         r for r in _fetch_all("accounts", "*", order="id")
         if r.get("session_encrypted") and r.get("added_by") == admin_id
@@ -320,8 +320,8 @@ def get_accounts_by_admin(admin_id: int) -> list[dict]:
 
 
 def get_admin_account_counts() -> dict:
-    """تعداد اکانت هر ادمین + تعداد اکانت‌های بدون صاحب مشخص (قدیمی/مایگریت‌نشده).
-    خروجی: {admin_id: count, ...}  و کلید "unassigned" برای بی‌صاحب‌ها."""
+\
+                                                                          
     counts: dict = {}
     for r in _fetch_all("accounts", "added_by"):
         owner = r.get("added_by")
@@ -391,19 +391,19 @@ FATAL_SESSION_ERRORS: tuple = (
 
 
 def is_fatal_session_error(exc: Exception) -> bool:
-    """آیا این exception باعث میشه session برای همیشه بمیره؟"""
+                                                               
     return type(exc).__name__ in FATAL_SESSION_ERRORS
 
 
 def purge_account(phone: str, reason: str = "") -> bool:
-    """اکانت رو کلاً از دیتابیس پاک می‌کنه — انگار هیچ‌وقت نبوده.
-
-    - ردیف accounts حذف میشه
-    - pool هم live drop میشه (اگه import ممکن باشه)
-    - شمارش اکانت‌ها و توزیع شیفت‌ها از اون به بعد این اکانت رو نمی‌بینن
-
-    Returns True اگه پاک شد، False اگه اکانت اصلاً وجود نداشت.
-    """
+\
+\
+\
+\
+\
+\
+\
+       
     if not get_account(phone):
         return False
 
@@ -432,7 +432,7 @@ def purge_account(phone: str, reason: str = "") -> bool:
 
 
 def _sync_pool_drop(pool, phone: str):
-    """حذف sync از ساختارهای pool بدون disconnect (نمیشه بدون event loop)."""
+                                                                             
     pool.blacklist.discard(phone)
     pool.errors.pop(phone, None)
     pool._retry_after.pop(phone, None)
@@ -445,7 +445,7 @@ def _sync_pool_drop(pool, phone: str):
 
 
 async def _async_pool_drop(pool, phone: str):
-    """حذف async از pool با disconnect کامل."""
+                                               
     await pool.drop(phone)                                    
     async with pool.lock:
         pool.blacklist.discard(phone)
@@ -498,7 +498,7 @@ def debug_log(module: str, step: str, status: str, message: str = ""):
 
 
 def count_debug_log_since(step: str, hours: int = 24) -> int:
-    """تعداد رکوردهای debug_log در N ساعت گذشته"""
+                                                  
     from datetime import datetime, timedelta, timezone
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
     sb = _get_client()
@@ -507,7 +507,7 @@ def count_debug_log_since(step: str, hours: int = 24) -> int:
 
 
 def chart_reads_last_12h() -> list[dict]:
-    """آمار ویوها در ۱۲ ساعت گذشته — جایگزین GROUP BY SQL"""
+                                                            
     from datetime import datetime, timedelta, timezone
     since = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
     sb = _get_client()

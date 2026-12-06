@@ -1,7 +1,7 @@
-"""
-Slow Joiner — هر N دقیقه BATCH_SIZE اکانت وارد گروه می‌شن
-تنظیمات از پنل ربات خونده می‌شه (fj_join_interval_min / fj_batch_size)
-"""
+\
+\
+\
+   
 import asyncio
 import json
 import sys
@@ -30,7 +30,7 @@ LOG_FILE   = Path("/root/tg_master_bot/logs/slow_joiner.log")
 
 
 def get_interval_sec() -> int:
-    """فاصله بین دورها رو از DB می‌خونه (ثانیه)"""
+                                                  
     try:
         minutes = int(db.get_setting("fj_join_interval_min", str(DEFAULT_INTERVAL_MIN)))
         return max(60, minutes * 60)
@@ -39,7 +39,7 @@ def get_interval_sec() -> int:
 
 
 def get_batch_size() -> int:
-    """تعداد اکانت هر دور رو از DB می‌خونه"""
+                                             
     try:
         return max(1, int(db.get_setting("fj_batch_size", str(DEFAULT_BATCH_SIZE))))
     except Exception:
@@ -76,7 +76,7 @@ def save_state(state):
 
 
 async def try_join(phone):
-    """تلاش برای join یک اکانت"""
+                                 
     ss = db.get_session(phone)
     if not ss:
         return phone, "NO_SESSION"
@@ -131,7 +131,7 @@ async def try_join(phone):
 
 
 def pick_batch(state, batch_size):
-    """انتخاب batch_size اکانت بعدی که join نشدن"""
+                                                   
     db.init_db()
     accounts   = db.get_all_accounts()
     joined_set = set(state.get("joined", []))
@@ -154,7 +154,7 @@ def pick_batch(state, batch_size):
 
 
 async def run_batch(batch, state, total_accounts):
-    """اجرای موازی join برای همه اکانت‌های یک دور"""
+                                                    
     tasks   = [try_join(phone) for phone in batch]
     results = await asyncio.gather(*tasks, return_exceptions=True)
 

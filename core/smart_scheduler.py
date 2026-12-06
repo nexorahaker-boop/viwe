@@ -1,14 +1,14 @@
-"""
-SmartScheduler — یادگیری خودکار چرخه لیمیت/ریکاوری
-─────────────────────────────────────────────────────
-وقتی حالت auto فعاله:
-  1. فاز PROBE: یه شیفت رو روشن می‌کنه و زمان تا لیمیت شدن اکانت‌هاش رو اندازه می‌گیره
-  2. فاز COOLDOWN: صبر می‌کنه اکانت‌های اون شیفت از لیمیت دربیان → زمان ریکاوری رو ثبت می‌کنه
-  3. بر اساس داده‌ها تعداد شیفت مطلوب و تایم بین چرخش‌ها رو تنظیم می‌کنه
-  4. هدف: وقتی شیفت i به نوبتش می‌رسه، شیفت i-1 از لیمیت دراومده باشه
-
-حالت MANUAL: همان رفتار قبلی (scheduler.py) — فقط بازه تایم از DB
-"""
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+   
 
 import asyncio
 import time as _time
@@ -32,7 +32,7 @@ LEARNING_WINDOW      = 5
 
 @dataclass
 class ShiftMetrics:
-    """آمار هر شیفت در طول زمان"""
+                                  
     shift_id: int
     limit_times:    deque = field(default_factory=lambda: deque(maxlen=LEARNING_WINDOW))
     recovery_times: deque = field(default_factory=lambda: deque(maxlen=LEARNING_WINDOW))
@@ -103,7 +103,7 @@ def get_smart_scheduler() -> "SmartScheduler":
 
 
 def set_mode(mode: str):
-    """تغییر حالت: 'auto' | 'manual'"""
+                                       
     if mode not in ("auto", "manual"):
         raise ValueError(f"mode must be 'auto' or 'manual', got {mode!r}")
     _SMART_STATE["mode"] = mode
@@ -116,7 +116,7 @@ def get_mode() -> str:
 
 
 def get_state_snapshot() -> dict:
-    """snapshot کامل برای نمایش در ربات"""
+                                          
     s = _SMART_STATE
     metrics_summary = {}
     for sid, m in s["metrics"].items():
@@ -154,7 +154,7 @@ class SmartScheduler:
 
 
     def _get_limited_ratio(self, shift_id: int) -> float:
-        """نسبت اکانت‌های flood در شیفت مشخص"""
+                                               
         POOL = self._get_pool()
         phones = POOL.shifts.get(shift_id, [])
         if not phones:
@@ -173,14 +173,14 @@ class SmartScheduler:
 
 
     def _compute_optimal(self) -> tuple[int, int]:
-        """
-        حساب تعداد شیفت مطلوب و فاصله چرخش (ثانیه).
-
-        فرمول:
-          cycle_total = avg_limit_sec + avg_recovery_sec * RECOVERY_BUFFER
-          num_shifts  = ceil(cycle_total / avg_limit_sec)
-          interval    = avg_limit_sec  (هر شیفت تا لیمیت بمونه)
-        """
+\
+\
+\
+\
+\
+\
+\
+           
         import math
         metrics = list(_SMART_STATE["metrics"].values())
 
@@ -353,7 +353,7 @@ class SmartScheduler:
         self._schedule_next(interval)
 
     def _check_recoveries(self):
-        """اکانت‌هایی که از flood دراومدن رو ثبت کن"""
+                                                      
         POOL = self._get_pool()
         all_accs = db.get_all_accounts()
         acc_map = {a["phone"]: a for a in all_accs}
@@ -384,7 +384,7 @@ class SmartScheduler:
 
 
     async def _manual_tick(self):
-        """همان رفتار scheduler.py قبلی"""
+                                          
         if _SMART_STATE["next_swap_at"] is None:
             interval = self._get_manual_interval()
             self._schedule_next(interval)
@@ -409,7 +409,7 @@ class SmartScheduler:
 
 
     async def rotate_now(self) -> int:
-        """چرخش دستی فوری"""
+                            
         new = await self._do_rotate("manual:force")
         _SMART_STATE["manual_rotated"] = True
         interval = (_SMART_STATE.get("computed_interval_sec")
@@ -434,7 +434,7 @@ class SmartScheduler:
 
 
     def status_text(self) -> str:
-        """متن وضعیت برای نمایش در ربات"""
+                                          
         s = _SMART_STATE
         POOL = self._get_pool()
         mode = s["mode"]

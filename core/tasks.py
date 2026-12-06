@@ -1,8 +1,8 @@
-"""spawn() — create_task با نگه‌داشتن reference و لاگ خطا.
-
-asyncio فقط weak-reference به task نگه می‌داره؛ taskی که جایی ذخیره نشه
-می‌تونه وسط اجرا توسط GC حذف بشه و بی‌صدا بمیره.
-"""
+\
+\
+\
+\
+   
 import asyncio
 import logging
 

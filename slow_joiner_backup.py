@@ -1,9 +1,9 @@
-"""
-Slow Joiner — هر 5 دقیقه 1 اکانت وارد گروه می‌شه
-- State در JSON (کدوم اکانت join شده)
-- خطاها لاگ می‌شن
-- Self-Healing: هر 5 دقیقه 1 اکانت
-"""
+\
+\
+\
+\
+\
+   
 import asyncio
 import json
 import sys
@@ -60,7 +60,7 @@ def save_state(state):
 
 
 async def try_join(phone):
-    """تلاش برای join"""
+                        
     ss = db.get_session(phone)
     if not ss:
         return phone, "NO_SESSION"
@@ -119,7 +119,7 @@ async def try_join(phone):
 
 
 async def pick_next_account(state):
-    """پیدا کردن اکانت بعدی که join نشده"""
+                                           
     db.init_db()
     accounts = db.get_all_accounts()
 

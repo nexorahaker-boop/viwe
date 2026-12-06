@@ -1,4 +1,4 @@
-"""Handler برای کنترل Anti-Lock — aiogram 3.x"""
+                                                
 from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message

@@ -1,11 +1,11 @@
-"""
-WARP Master — Self-Healing IP Farm
-- never kills healthy IPs
-- restarts dead processes
-- fresh register (delete old account)
-- tries every 5 min for new IP
-- target: 5-7 unique IPs
-"""
+\
+\
+\
+\
+\
+\
+\
+   
 import json, subprocess, time, shutil, re, random, os
 from pathlib import Path
 from datetime import datetime
@@ -89,7 +89,7 @@ def is_running(d):
 
 
 def start_wireproxy(d):
-    """شروع/ری‌استارت یه wireproxy"""
+                                     
     conf = d / "wireproxy.conf"
     if not conf.exists():
         return False
@@ -125,7 +125,7 @@ def kill_instance(d):
 
 
 def create_fresh_instance(port, endpoint):
-    """ساخت instance با register کاملاً جدید (بدون account قبلی)"""
+                                                                   
     d = POOL_DIR / f"w_{port}"
     if d.exists():
 

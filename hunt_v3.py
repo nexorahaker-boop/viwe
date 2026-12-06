@@ -1,10 +1,10 @@
-"""
-Hunt V3 — جامع، تمیز، فقط سالم‌ها رو نگه‌دار
-- WARP: تدریجی (صبر بین register)
-- Public: از 12 منبع، تست کامل
-- هدف: 4+ WARP + 100+ Public
-- فقط IP یگانه و سالم
-"""
+\
+\
+\
+\
+\
+\
+   
 import subprocess, time, shutil, re, random, json, socket, os
 import asyncio, aiohttp
 from pathlib import Path

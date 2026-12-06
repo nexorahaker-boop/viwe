@@ -1,10 +1,10 @@
-"""Handler برای کنترل Anti-Lock از ربات"""
+                                          
 from aiogram import types
 from core.anti_lock import ANTI_LOCK
 
 
 async def cmd_antilock_status(message: types.Message):
-    """وضعیت anti-lock"""
+                         
     s = ANTI_LOCK.status()
     text = (
         f"🔒 <b>Anti-Lock Status</b>\n\n"
@@ -17,13 +17,13 @@ async def cmd_antilock_status(message: types.Message):
 
 
 async def cmd_antilock_resume(message: types.Message):
-    """resume دستی"""
+                     
     ANTI_LOCK.resume()
     await message.answer("✅ Anti-Lock resum شد")
 
 
 async def cmd_antilock_pause(message: types.Message):
-    """pause دستی"""
+                    
     ANTI_LOCK.pause()
     await message.answer(f"⏸ Anti-Lock pause شد — {ANTI_LOCK.pause_duration}s")
 

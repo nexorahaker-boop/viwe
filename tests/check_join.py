@@ -1,6 +1,6 @@
-"""
-چک عضویت همه اکانت‌ها در کانال
-"""
+\
+\
+   
 import asyncio
 import sys
 from pathlib import Path

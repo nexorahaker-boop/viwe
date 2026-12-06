@@ -1,4 +1,4 @@
-"""نقطه ورود ربات — aiogram 3  حالت Polling"""
+                                              
 import asyncio
 import logging
 import sys
@@ -48,7 +48,7 @@ async def group_listener_watchdog():
 
 
 async def fj_scheduler_loop():
-    """هر interval یه batch از اکانت‌ها رو به ربات جوین تو جوین پیام می‌فرسته"""
+                                                                                
     import re as _re
     from core.engine import make_client
     from core.entity import resolve_group_entity
@@ -169,7 +169,7 @@ async def fj_scheduler_loop():
 
 
 async def _boot_fixed_channel_listener():
-    """بعد از استارت، برای همه کانال‌های ثابت listener راه‌اندازی می‌کنه."""
+                                                                            
     await asyncio.sleep(10)                             
     try:
         import json

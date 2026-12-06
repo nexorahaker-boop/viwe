@@ -1,6 +1,6 @@
-"""
-WARP Watchdog v2 — با retry و keepalive
-"""
+\
+\
+   
 import subprocess
 import time
 import requests
@@ -23,7 +23,7 @@ def get_port(conf_path):
     return None
 
 def test_port(port, timeout=12):
-    """تست SOCKS5 proxy"""
+                          
     try:
         r = requests.get(
             "https://api.ipify.org",
@@ -38,7 +38,7 @@ def test_port(port, timeout=12):
         return None
 
 def restart_wireproxy(inst_dir, port):
-    """restart یه wireproxy"""
+                              
     subprocess.run(["pkill", "-9", "-f", f"wireproxy.*{inst_dir}"],
                    capture_output=True)
     time.sleep(1)

@@ -1,6 +1,6 @@
-"""
-راه‌اندازی مجدد سریع همه wireproxyها
-"""
+\
+\
+   
 import subprocess
 import time
 import asyncio

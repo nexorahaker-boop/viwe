@@ -1,11 +1,11 @@
-"""
-WARP Bulletproof — همیشه زاپاس آماده
-- حداقل 5 instance زنده
-- 2-3 active + 3+ standby
-- سوییچ فوری وقتی IP می‌میره
-- swap شیفت 60-120s
-- redistribute خودکار در هر تغییر
-"""
+\
+\
+\
+\
+\
+\
+\
+   
 import json, subprocess, time, shutil, re, random, os
 from pathlib import Path
 from datetime import datetime
@@ -97,7 +97,7 @@ def kill_inst(d):
 
 
 def restart_wp(d):
-    """restart بدون از دست دادن config"""
+                                         
     lf = open(d / "wireproxy.log", "a")
     p = subprocess.Popen(["wireproxy", "--config", "wireproxy.conf"],
                          cwd=d, stdout=lf, stderr=subprocess.STDOUT)
@@ -165,7 +165,7 @@ def create_instance(name, ep, port):
 
 
 def redistribute(all_alive):
-    """توزیع با standby — همه instanceهای زنده در نظر گرفته می‌شن"""
+                                                                    
     try:
 
         proxies = []

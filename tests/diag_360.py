@@ -1,6 +1,6 @@
-"""
-تست ۳۶۰ درجه — تشخیص دقیق مشکل view
-"""
+\
+\
+   
 import asyncio
 import sys
 import traceback

@@ -1,9 +1,9 @@
-"""
-سیستم خودترمیم کامل
-- اسکن خودکار IPها
-- مخزن زاپاس
-- swap لحظه‌ای flood/error
-"""
+\
+\
+\
+\
+\
+   
 import asyncio
 import subprocess
 import shutil
@@ -30,7 +30,7 @@ TARGET_SPARE = 15
 
 
 class SelfHealGuardian:
-    """نگهبان کامل سیستم"""
+                           
 
     def __init__(self, check_interval: int = 60):
         self.check_interval = check_interval
@@ -55,7 +55,7 @@ class SelfHealGuardian:
             await asyncio.sleep(self.check_interval)
 
     async def _full_cycle(self, cycle):
-        """یه چرخه کامل: اسکن → ترمیم → swap"""
+                                               
         async with self._lock:
             db.debug_log("self_heal", "cycle", "START", f"چرخه {cycle}")
 
@@ -74,7 +74,7 @@ class SelfHealGuardian:
             db.debug_log("self_heal", "cycle", "DONE", f"چرخه {cycle} تموم")
 
     async def _scan_and_save(self):
-        """اسکن همه پورت‌ها و ذخیره پورت‌های سالم"""
+                                                    
         configs = get_all_configs()
         if not configs:
             return
@@ -132,7 +132,7 @@ class SelfHealGuardian:
                 return (port, "")
 
     async def _ensure_spare_pool(self):
-        """حذف کانفیگ‌های خراب و تولید جدید"""
+                                              
         configs = get_all_configs()
         healthy_ports = set()
         if HEALTHY_FILE.exists():
@@ -185,7 +185,7 @@ class SelfHealGuardian:
 
 
     async def _heal_accounts(self):
-        """اکانت‌های flood/error رو ترمیم کن"""
+                                               
         accounts = db.get_all_accounts()
 
         for acc in accounts:
@@ -211,7 +211,7 @@ class SelfHealGuardian:
                 await self._retry_account(phone)
 
     async def _retry_account(self, phone):
-        """تلاش مجدد برای یه اکانت با WARP متفاوت"""
+                                                    
         try:
             from core.engine import make_client, health_check
             ss = db.get_session(phone)
@@ -228,7 +228,7 @@ class SelfHealGuardian:
             db.debug_log("self_heal", "retry", "WARN", f"{phone}: {type(e).__name__}")
 
     async def _restart_dead_proxies(self):
-        """wireproxyهای مرده رو دوباره راه‌اندازی کن"""
+                                                       
         started = 0
         for conf in get_all_configs():
             if not self._is_running(conf):

@@ -1,13 +1,13 @@
-"""resolve کردن گروه هدف: یوزرنیم (@name)، آیدی عددی (-100...) یا لینک دعوت خصوصی (invite:HASH)."""
+                                                                                                   
 import asyncio
 
 
 async def resolve_group_entity(client, ref, timeout: float = 15):
-    """ref می‌تونه یوزرنیم (str)، آیدی عددی (int) یا لینک دعوت خصوصی (str با پیشوند «invite:») باشه.
-
-    یوزرنیم مستقیم از سرور تلگرام resolve میشه و به کش/عضویت نیاز نداره.
-    آیدی عددی با StringSession کش نداره، پس اگه ValueError داد get_dialogs() کش رو پر می‌کنه.
-    لینک دعوت خصوصی از طریق CheckChatInviteRequest/ImportChatInviteRequest resolve میشه."""
+\
+\
+\
+\
+                                                                                           
     if isinstance(ref, str) and ref.startswith("invite:"):
         return await _resolve_invite(client, ref.split(":", 1)[1], timeout)
 
@@ -31,7 +31,7 @@ async def resolve_group_entity(client, ref, timeout: float = 15):
 
 
 async def _resolve_invite(client, invite_hash: str, timeout: float = 15):
-    """گروه رو از روی هش لینک دعوت خصوصی پیدا می‌کنه. اگه اکانت عضو نباشه، عضو می‌شه."""
+                                                                                        
     from telethon.tl.functions.messages import CheckChatInviteRequest, ImportChatInviteRequest
     from telethon.tl.types import ChatInviteAlready, ChatInvitePeek
 

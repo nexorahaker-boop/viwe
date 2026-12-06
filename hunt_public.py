@@ -1,4 +1,4 @@
-"""Public Proxy Hunt — فقط پروکسی‌های عمومی"""
+                                              
 import asyncio, aiohttp, re, json, time
 from pathlib import Path
 from datetime import datetime

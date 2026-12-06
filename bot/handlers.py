@@ -1,4 +1,4 @@
-"""هندلرهای کامل ربات — aiogram 3"""
+                                    
 import asyncio
 import logging
 import re
@@ -61,7 +61,7 @@ async def guard(msg: types.Message) -> bool:
 
 
 async def guard_cb(cb: types.CallbackQuery) -> bool:
-    """Guard for callback queries — checks cb.from_user (the actual user, not the bot)."""
+                                                                                          
     if not is_admin(cb.from_user.id):
         await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
         return False
@@ -69,7 +69,7 @@ async def guard_cb(cb: types.CallbackQuery) -> bool:
 
 
 def _extract_group_ref_from_msg(msg: types.Message):
-    """رفرنس گروه رو از پیام استخراج می‌کنه: اول فوروارد، بعد متن (یوزرنیم/لینک عمومی/لینک خصوصی/آیدی عددی)."""
+                                                                                                               
 
     origin = getattr(msg, "forward_origin", None)
     if origin is not None:
@@ -94,13 +94,13 @@ _FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567
 
 
 def _normalize_phone(raw: str) -> str | None:
-    """
-    تبدیل هر فرمت شماره به E.164 — پشتیبانی از همه کشورها:
-    - ارقام فارسی/عربی
-    - فاصله، خط‌تیره، پرانتز، نقطه (مثل +1 (555) 123-4567)
-    - پیشوند 00xx، 09xx، 98xx (ایران)
-    - شماره‌های بدون + که ۱۰+ رقمی هستن
-    """
+\
+\
+\
+\
+\
+\
+       
 
     s = raw.translate(_FA_DIGITS)
 
@@ -127,17 +127,17 @@ def _normalize_phone(raw: str) -> str | None:
 
 
 def _get_group_id():
-    """یوزرنیم (str) یا آیدی عددی (int) یا 0"""
+                                               
     return db.get_target_group()
 
 
 def _get_group2():
-    """گروه دوم — str/int یا None"""
+                                    
     return db.get_target_group2()
 
 
 def _make_group_menu():
-    """منوی گروه با وضعیت گروه دوم"""
+                                     
     return group_menu(group2=_get_group2())
 
 
@@ -529,7 +529,7 @@ async def cb_group(cb: types.CallbackQuery):
 
 
 async def _group_members_task(cb: types.CallbackQuery, group_id, mode: str):
-    """mode='join' عضو می‌کنه، mode='check' فقط عضویت رو چک می‌کنه. دلیل شکست‌ها رو گزارش می‌ده."""
+                                                                                                   
     if not group_id:
         await cb.message.answer("❌ گروه هدف تنظیم نشده")
         return
@@ -692,13 +692,13 @@ _PERSIAN_DIGIT_WORDS = {
 
 
 def _digits_to_persian_words(digits: str) -> str:
-    """کد رو رقم‌به‌رقم به کلمه‌ی فارسی تبدیل می‌کنه. مثلاً '12524' -> 'یک دو پنج دو چهار'."""
+                                                                                              
     return " ".join(_PERSIAN_DIGIT_WORDS.get(d, d) for d in digits)
 
 
 async def _safe_edit(status_msg: types.Message, fallback_target: types.Message, text: str, **kwargs):
-    """ادیت امن: اگه edit_text به هر دلیلی (مثل 'message can't be edited') شکست بخوره،
-    به‌جاش یه پیام جدید می‌فرسته تا کاربر هیچ‌وقت خطای خام نبینه."""
+\
+                                                                    
     try:
         await status_msg.edit_text(text, **kwargs)
     except TelegramBadRequest:
@@ -840,7 +840,7 @@ _DEFAULT_REACTIONS = ["👍","❤️","🔥","🎉","😁","🤔"]
 
 
 def _fch_load() -> list[dict]:
-    """لیست کانال‌های ثابت را از DB می‌خواند — [{username, title, reactions}, ...]"""
+                                                                                     
     raw = db.get_setting("fixed_channels_v2", "")
     if not raw:
         return []
@@ -851,12 +851,12 @@ def _fch_load() -> list[dict]:
 
 
 def _fch_save(channels: list[dict]):
-    """لیست کانال‌های ثابت را در DB ذخیره می‌کند"""
+                                                   
     db.set_setting("fixed_channels_v2", _json.dumps(channels, ensure_ascii=False))
 
 
 def _fch_add(username: str, title: str, reactions: list[str]):
-    """کانال جدید اضافه می‌کند (اگر قبلاً نبود)"""
+                                                  
     channels = _fch_load()
     for ch in channels:
         if ch["username"] == username:
@@ -869,17 +869,17 @@ def _fch_add(username: str, title: str, reactions: list[str]):
 
 
 def _fch_remove(username: str):
-    """کانال را از لیست حذف می‌کند"""
+                                     
     channels = [ch for ch in _fch_load() if ch["username"] != username]
     _fch_save(channels)
 
 
 async def _probe_with_any_account(task_coro_factory, accounts: list, timeout: int = 20):
-    """
-    روی اکانت‌ها به‌ترتیب امتحان می‌کنه تا یکی موفق بشه.
-    task_coro_factory(client) → باید یه coroutine برگردونه که نتیجه رو return کنه.
-    اگه اکانت session مرده داشت (AuthKeyError, SessionRevoked, ...) رد می‌کنه.
-    """
+\
+\
+\
+\
+       
     from core.engine import make_client
     from telethon.errors import (
         AuthKeyError, SessionRevokedError, UserDeactivatedBanError,
@@ -919,7 +919,7 @@ async def _probe_with_any_account(task_coro_factory, accounts: list, timeout: in
 
 
 async def _show_fixed_channels_list(msg: types.Message):
-    """نمایش لیست کانال‌های ثابت"""
+                                   
     channels = _fch_load()
     count = len(channels)
     if count == 0:
@@ -967,7 +967,7 @@ async def fch_add(cb: types.CallbackQuery, state: FSMContext):
 
 @router.message(StateFilter(FixedChannel.waiting_link))
 async def fch_receive_link(msg: types.Message, state: FSMContext):
-    """دریافت لینک کانال و نمایش مشخصات برای تأیید"""
+                                                     
     if not await guard(msg): return
     raw = (msg.text or "").strip()
     if not raw:
@@ -1036,7 +1036,7 @@ async def fch_receive_link(msg: types.Message, state: FSMContext):
 
 @router.callback_query(F.data.startswith("fch:confirm:"))
 async def fch_confirm(cb: types.CallbackQuery, state: FSMContext):
-    """ذخیره کانال در لیست چندکاناله"""
+                                       
     await cb.answer()
     channel_target = cb.data.split("fch:confirm:")[1]
     data = await state.get_data()
@@ -1060,7 +1060,7 @@ async def fch_confirm(cb: types.CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "fch:reject")
 async def fch_reject(cb: types.CallbackQuery, state: FSMContext):
-    """رد کانال — برگشت به ورود لینک"""
+                                       
     await cb.answer()
     await state.set_state(FixedChannel.waiting_link)
     await cb.message.answer(
@@ -1075,7 +1075,7 @@ async def fch_reject(cb: types.CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data.startswith("fch:del:"))
 async def fch_del(cb: types.CallbackQuery):
-    """حذف یک کانال از لیست"""
+                              
     await cb.answer()
     slug = cb.data.split("fch:del:")[1]
     _fch_remove(slug)
@@ -1090,14 +1090,14 @@ async def fch_del(cb: types.CallbackQuery):
 
 @router.callback_query(F.data.startswith("fch:run:"))
 async def fch_run(cb: types.CallbackQuery):
-    """اجرای جوین + ری‌اکشن روی یک کانال"""
+                                           
     await cb.answer("⏳ شروع عملیات...", show_alert=True)
     channel_target = cb.data.split("fch:run:")[1]
     spawn(_fixed_channel_run_task(cb.message, channel_target))
 
 
 async def _fetch_channel_reactions(channel_target: str, accounts: list) -> list[str]:
-    """ری‌اکشن‌های مجاز کانال را از Telegram دریافت می‌کند — با retry روی اکانت‌های سالم"""
+                                                                                           
     from telethon.tl.functions.channels import GetFullChannelRequest
     from telethon.tl.types import ChatReactionsSome, ChatReactionsAll
 
@@ -1118,13 +1118,13 @@ async def _fetch_channel_reactions(channel_target: str, accounts: list) -> list[
 
 
 async def _fixed_channel_run_task(msg: types.Message, channel_target: str):
-    """
-    برای یک کانال:
-    ۱) جوین همه اکانت‌ها
-    ۲) دریافت ری‌اکشن‌های مجاز
-    ۳) ری‌اکشن تصادفی روی آخرین پست
-    ۴) listener دائمی (اگه قبلاً راه‌اندازی نشده)
-    """
+\
+\
+\
+\
+\
+\
+       
     import random
     from core.engine import make_client
     from telethon.tl.functions.channels import JoinChannelRequest
@@ -1265,12 +1265,12 @@ _fch_active_listeners: set[str] = set()
 
 
 async def _fixed_channel_listener(channel_target: str):
-    """
-    Listener دائمی برای یک کانال:
-    - هر ۶۰ ثانیه پست جدید چک می‌کند
-    - با همه اکانت‌ها ری‌اکشن تصادفی می‌زند
-    - اگر کانال از لیست حذف شد، متوقف می‌شود
-    """
+\
+\
+\
+\
+\
+       
     import random
     from core.engine import make_client
     from telethon.tl.functions.messages import SendReactionRequest
@@ -1600,12 +1600,12 @@ async def cb_fj_run(cb: types.CallbackQuery):
 
 
 async def _fj_run_task(cb: types.CallbackQuery, group_id):
-    """
-    ۱. هر اکانت توی گروه هدف یک پیام می‌فرسته
-    ۲. منتظر میمونه ربات @vornixbazarbot پیام بده (با دکمه‌های کانال)
-    ۳. اکانت‌ها عضو کانال‌های دکمه‌ای میشن
-    ۴. بعد از تایم مشخص (fj_leave_days) ترک می‌کنن (scheduler جدا)
-    """
+\
+\
+\
+\
+\
+       
     from core.engine import make_client
     from core.entity import resolve_group_entity
     from telethon.tl.functions.channels import JoinChannelRequest
@@ -1723,7 +1723,7 @@ async def _fj_run_task(cb: types.CallbackQuery, group_id):
 
 
 async def _fj_leave_all_task(cb: types.CallbackQuery):
-    """همه اکانت‌ها از همه گروه‌ها و کانال‌هایی که عضوشن لف میدن"""
+                                                                   
     from core.engine import make_client
     from telethon.tl.functions.channels import LeaveChannelRequest
     from telethon.tl.types import Channel, Chat
@@ -1837,7 +1837,7 @@ async def mem_start_bot_link(msg: types.Message, state: FSMContext):
 
 
 async def _start_bot_all_task(msg: types.Message, username: str, start_param: str | None):
-    """با همه اکانت‌ها یکی یکی /start می‌زنه روی ربات هدف با تاخیر."""
+                                                                      
     from core.engine import make_client
     from telethon.tl.functions.messages import StartBotRequest
     import random
@@ -2013,9 +2013,9 @@ async def mem_join_count(msg: types.Message, state: FSMContext):
 
 
 async def _join_target_group_all_task(msg: types.Message, group_target, limit: int = 0):
-    """با اکانت‌ها یکی یکی توی گروه هدف عضو می‌شه با تاخیر.
-    limit=0 یعنی همه اکانت‌ها. limit>0 یعنی حداکثر limit تا اکانت.
-    """
+\
+\
+       
     from core.engine import make_client
     from core.entity import resolve_group_entity
     from telethon.tl.functions.channels import JoinChannelRequest
@@ -2276,14 +2276,14 @@ async def cb_settings(cb: types.CallbackQuery, state: FSMContext):
 
 
 async def _run_account_health_check(msg: types.Message, accounts: list):
-    """
-    هر اکانت رو تست می‌کنه:
-      - connect + get_me → اگه موفق شد → سالم
-      - AuthKeyError / SessionRevokedError / UserDeactivatedBanError → مرده → purge کامل
-      - بقیه خطاها (Timeout, FloodWait, ...) → skip، دست نمیزنه
-
-    پیام رو هر ۵ اکانت آپدیت می‌کنه تا کاربر وضعیت رو ببینه.
-    """
+\
+\
+\
+\
+\
+\
+\
+       
     from core.engine import make_client
     from telethon.errors import (
         AuthKeyError, SessionRevokedError,
@@ -2306,7 +2306,7 @@ async def _run_account_health_check(msg: types.Message, accounts: list):
     UPDATE_EVERY = 5
 
     async def _test_one(account: dict) -> str:
-        """'ok' | 'dead' | 'skip'"""
+                                    
         phone = account["phone"]
         session_str = db.get_session(phone)
         if not session_str:
@@ -2397,7 +2397,7 @@ def _back_to_settings_kb():
 
 
 def _build_num_shifts_text(pool) -> str:
-    """متن نمایش وضعیت شیفت‌ها"""
+                                 
     total = len(pool.all_phones)
     per_shift = total // pool.num_shifts if pool.num_shifts else 0
     shift_lines = "\n".join(
@@ -2417,7 +2417,7 @@ def _build_num_shifts_text(pool) -> str:
 @router.callback_query(F.data.startswith("ns:set:"))
 async def cb_ns_set(cb: types.CallbackQuery):
     if not await guard_cb(cb): return
-    """تغییر تعداد شیفت‌ها و توزیع خودکار اکانت‌ها"""
+                                                     
     if not is_admin(cb.from_user.id):
         await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
         return
@@ -2482,7 +2482,7 @@ async def cb_ns_set(cb: types.CallbackQuery):
 @router.callback_query(F.data == "ns:redistribute")
 async def cb_ns_redistribute(cb: types.CallbackQuery):
     if not await guard_cb(cb): return
-    """توزیع مجدد اکانت‌ها روی شیفت‌های فعلی (بدون تغییر تعداد)"""
+                                                                  
     if not is_admin(cb.from_user.id):
         await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
         return
@@ -2761,11 +2761,11 @@ async def cb_status(cb: types.CallbackQuery):
 
 
 async def _send_session_backup(cb: types.CallbackQuery):
-    """
-    فایل JSON شامل {phone, session} برای اکانت‌هایی می‌سازه که همین ادمین
-    (cb.from_user.id) اضافه کرده، و برای خودش می‌فرسته.
-    هم‌زمان خلاصه‌ی سهم هر ادمین رو نشون می‌ده (بدون افشای سشن بقیه).
-    """
+\
+\
+\
+\
+       
     import json, tempfile, os
     from datetime import datetime
 
@@ -3321,13 +3321,13 @@ async def add_session_file(msg: types.Message, state: FSMContext, bot: Bot):
 
 
 def _sqlite_session_to_string(session_path: str) -> str:
-    """فایل .session تلتون (SQLite) رو به StringSession تبدیل می‌کنه.
-
-    فرمت StringSession تلتون: کاراکتر نسخه "1" (متنی، خارج از base64) +
-    base64(dc_id[1] + ip[4 یا 16] + port[2] + auth_key[256]).
-    نسخه داخل داده‌ی باینری pack نمی‌شه — این باگ قبلی باعث خطای
-    "Not a valid string" در StringSession.decode می‌شد.
-    """
+\
+\
+\
+\
+\
+\
+       
     import sqlite3, struct, ipaddress, base64
     conn = sqlite3.connect(session_path)
     cur = conn.cursor()
@@ -3506,7 +3506,7 @@ async def add_session_zip(msg: types.Message, state: FSMContext, bot: Bot):
 
 
 async def _join_group(client):
-    """اکانت رو به هر دو گروه هدف (گپ اول و گپ دوم) عضو می‌کنه."""
+                                                                  
     groups = []
     g1 = _get_group_id()
     if g1:
@@ -3562,7 +3562,7 @@ async def add_phone(msg: types.Message, state: FSMContext):
     c = None
 
     def _pick_warp_proxy() -> dict | None:
-        """یه port سالم از healthy_ports.json می‌گیره و به‌صورت SOCKS5 برمی‌گردونه."""
+                                                                                      
         try:
             from config import Config as _Cfg
             import json as _json, random as _rnd
@@ -3596,7 +3596,7 @@ async def add_phone(msg: types.Message, state: FSMContext):
             px = _pick_warp_proxy()
 
         def _make_fresh_client(session=None, dc_id=None) -> TelegramClient:
-            """ساخت کلاینت با پارامترهای کامل برای همه کشورها"""
+                                                                
             import random
 
             devices = [
@@ -4703,12 +4703,12 @@ async def fwd_receive_delay(msg: types.Message, state: FSMContext):
 
 
 async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
-    """
-    حلقه بی‌نهایت:
-    - همیشه فقط از گپ ۱ به گپ ۲ فوروارد می‌کنه (یک‌طرفه)
-    - هر دور فقط یک اکانت فوروارد می‌کنه (rotation — چرخش بین اکانت‌ها)
-    - اگه ربات جوین اجباری پیام بده، اکانت عضو کانال‌ها میشه و retry می‌کنه
-    """
+\
+\
+\
+\
+\
+       
     global _fwd_stats
 
     from core.engine import make_client
@@ -4779,12 +4779,12 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
 
 
 async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id: int) -> tuple[bool, str]:
-    """
-    یک اکانت:
-    ۱. آخرین پیام رو از src_group فوروارد می‌کنه به dst_group
-    ۲. اگه ربات جوین اجباری اکانت رو تگ کرد → عضو کانال‌ها میشه → retry
-    برگشت: (True, "ok") اگه موفق، وگرنه (False, "دلیل دقیق fail شدن")
-    """
+\
+\
+\
+\
+\
+       
     from core.entity import resolve_group_entity
     from telethon.tl.functions.channels import JoinChannelRequest
     import re as _re
@@ -4897,11 +4897,11 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
 
 
 async def _fwd_detect_forced_join(client, group_entity, phone: str):
-    """
-    دنبال پیام ربات جوین اجباری می‌گرده.
-    معیار: پیام جدید (< 10 ثانیه) که کاربر رو تگ کرده و دکمه اینلاین داره.
-    برگشت: پیام ربات یا None
-    """
+\
+\
+\
+\
+       
     import time
 
     me = await client.get_me()
@@ -4936,7 +4936,7 @@ async def _fwd_detect_forced_join(client, group_entity, phone: str):
 
 
 async def _fwd_join_channels_from_msg(client, bot_msg) -> list:
-    """از دکمه‌های اینلاین پیام ربات، کانال‌ها رو استخراج و جوین می‌کنه."""
+                                                                           
     from telethon.tl.functions.channels import JoinChannelRequest
 
     joined = []
@@ -4966,7 +4966,7 @@ async def _fwd_join_channels_from_msg(client, bot_msg) -> list:
 @router.callback_query(F.data == "ep:menu")
 async def cb_ep_menu(cb: types.CallbackQuery):
     if not await guard_cb(cb): return
-    """نمایش منوی تغییر مشخصات"""
+                                 
     if not await guard_cb(cb): return
     await cb.message.edit_text(
         "✏️ <b>تغییر مشخصات اکانت‌ها</b>\n"
@@ -4980,17 +4980,17 @@ async def cb_ep_menu(cb: types.CallbackQuery):
 
 async def _edit_profiles_loop(msg: types.Message, accounts: list, items: list,
                                apply_fn, progress_label: str) -> tuple:
-    """
-    حلقه‌ی مشترک برای تغییر مشخصات (نام/بیو/یوزرنیم) روی همه‌ی اکانت‌ها.
-
-    apply_fn(client, item) -> coroutine که عملیات واقعی رو انجام میده (ممکنه FloodWaitError بده).
-
-    اصلاحات نسبت به نسخه قبل:
-    - timeout روی connect و apply_fn (قبلاً نبود → روی سشن‌های مرده می‌تونست قفل کنه)
-    - چک is_user_authorized قبل از اجرا (قبلاً نبود → خطای گمراه‌کننده می‌داد)
-    - روی FloodWaitError، یک بار صبر می‌کنه و دوباره تلاش می‌کنه (قبلاً فقط fail می‌شد)
-    - سشن‌های مرده (AuthKeyError/SessionRevoked/...) خودکار از دیتابیس پاک میشن (purge_account)
-    """
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+       
     from core.engine import make_client
     from telethon.errors import (
         AuthKeyUnregisteredError, AuthKeyDuplicatedError, SessionExpiredError,
@@ -5542,13 +5542,13 @@ async def cb_ep_clear_photos(cb: types.CallbackQuery):
 
 
 async def _clear_all_profile_photos(msg: types.Message, accounts: list):
-    """
-    برای هر اکانت:
-      1. GetUserPhotosRequest → لیست همه عکس‌های پروفایل
-      2. DeletePhotosRequest  → حذف همه‌شون یک‌جا
-    سشن مرده → purge_account.
-    Flood → صبر می‌کنه و ادامه میده.
-    """
+\
+\
+\
+\
+\
+\
+       
     from core.engine import make_client
     from telethon.tl.functions.photos import (
         GetUserPhotosRequest,

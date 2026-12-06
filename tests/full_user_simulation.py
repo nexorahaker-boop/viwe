@@ -1,7 +1,7 @@
-"""
-تست جامع ۳۶۰ درجه — شبیه‌سازی کامل کاربر
-هر دکمه، هر منو، هر قابلیت رو تست می‌کنه
-"""
+\
+\
+\
+   
 import asyncio
 import sys
 import inspect
@@ -120,7 +120,7 @@ def skip(name, reason=""):
 
 
 async def test_call(name, coro, expect_response=True):
-    """تست یک تابع async"""
+                           
     try:
         if asyncio.iscoroutine(coro):
             await coro

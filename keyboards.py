@@ -1,4 +1,4 @@
-"""کیبوردها — aiogram 3.x"""
+                            
 from aiogram.types import (
     ReplyKeyboardMarkup, KeyboardButton,
     InlineKeyboardMarkup, InlineKeyboardButton,

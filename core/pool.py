@@ -1,4 +1,4 @@
-"""Pool — 118 اکانت، 4 شیفت مساوی، همیشه متصل"""
+                                                
 import asyncio
 import random
 import time as _time
@@ -53,7 +53,7 @@ class ClientPool:
         return max(1, min(n, 20))
 
     def set_num_shifts(self, n: int):
-        """تعداد شیفت‌ها رو تغییر میده و pool رو rebuild میکنه."""
+                                                                  
         n = max(1, min(n, 20))
         self.num_shifts = n
         db.set_setting("num_shifts", n)
@@ -211,8 +211,8 @@ class ClientPool:
         await asyncio.gather(*(one(p) for p in phones), return_exceptions=True)
 
     async def activate_shift(self, shift):
-        """شیفت رو فعال می‌کنه، اکانت‌هاش رو واقعاً وصل می‌کنه، وضعیت‌ها رو sync می‌کنه و گزارش می‌ده.
-        shift=0 یعنی همه شیفت‌ها با هم فعال بشن."""
+\
+                                                   
         self.active_shift = shift
 
         try:
@@ -244,13 +244,13 @@ class ClientPool:
         return await self._connect_one(phone)
 
     def active_phones(self):
-        """لیست اکانت‌های فعال — اگه شیفت 0 بود همه اکانت‌ها برمیگرده."""
+                                                                         
         if self.active_shift == 0:
             return list(self.all_phones)
         return self.shifts.get(self.active_shift, [])
 
     def swap_cycle(self):
-        """چرخش شیفت — اگه حالت همه شیفت‌ها (0) فعاله، چرخش نمیشه."""
+                                                                     
         if self.active_shift == 0:
             return 0                                          
         self.active_shift = (self.active_shift % self.num_shifts) + 1
@@ -263,7 +263,7 @@ class ClientPool:
         return self.active_shift
 
     def sync_status(self):
-        """اکانت‌های متصلِ شیفت فعال = online، بقیه = idle (استراحت). flood/error دست نمی‌خوره."""
+                                                                                                  
         active = self.all_phones if self.active_shift == 0 else self.shifts.get(self.active_shift, [])
         on  = [p for p in active if self._is_live(p)]
         off = [p for p in self.all_phones if p not in on]
@@ -294,12 +294,11 @@ class ClientPool:
             pass
 
     async def add_account_live(self, phone):
-        """اکانت تازه اضافه‌شده رو بر اساس شیفت دیتابیس وارد pool می‌کنه و وصلش می‌کنه.
-
-        اگه pool هنوز در حال init باشه (ready نشده)، تا ۱۸۰ ثانیه صبر می‌کنه.
-        در صورت timeout اکانت رو به shifts اضافه می‌کنه ولی drop نمی‌کنه.
-        """
-
+\
+\
+\
+\
+           
 
         try:
             await asyncio.wait_for(self.ready.wait(), timeout=180)

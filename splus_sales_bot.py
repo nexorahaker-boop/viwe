@@ -1,25 +1,25 @@
-"""
-splus_sales_bot.py — ربات فروش شماره مجازی برای سروش‌پلاس
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-ادغام با viwe/main.py:
-  در انتهای on_startup() اضافه کن:
-      from splus_sales_bot import start_splus_bot
-      spawn(start_splus_bot())
-
-متغیرهای .env جدید:
-  SPLUS_BOT_TOKEN=<توکن ربات سروش‌پلاس>
-  SPLUS_OWNER_ID=64621354
-  SPLUS_SUPPORT_IDS=64621354
-  SPLUS_API_BASE=https://api.splus.ir/bot
-
-ویژگی‌های جدید:
-  ✅ sync خودکار شماره‌های accounts → splus_virtual_numbers
-  ✅ تشخیص خودکار کشور از پیش‌شماره بین‌الملل
-  ✅ شماره‌های +98 (ایران) به‌طور خودکار حذف می‌شوند
-  ✅ فقط قیمت هر کشور رو از پنل مشخص می‌کنی
-  ✅ باگ race condition در دریافت کد برطرف شد
-"""
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+   
 
 from __future__ import annotations
 
@@ -380,11 +380,11 @@ for _pfx, _cname, _cflag in _COUNTRY_PREFIX_MAP:
 
 
 def detect_country(phone: str) -> Tuple[str, str]:
-    """
-    از روی شماره بین‌المللی (با +) کشور رو تشخیص میده.
-    خروجی: (نام_کشور_فارسی, پرچم_اموجی)
-    اگه پیدا نشد: ("سایر", "🌐")
-    """
+\
+\
+\
+\
+       
     digits = re.sub(r"[^\d]", "", phone)
 
     for length in (4, 3, 2, 1):
@@ -395,7 +395,7 @@ def detect_country(phone: str) -> Tuple[str, str]:
 
 
 def is_iran_number(phone: str) -> bool:
-    """آیا شماره ایرانی است (+98)؟"""
+                                     
     digits = re.sub(r"[^\d]", "", phone)
     return digits.startswith("98")
 
@@ -432,11 +432,11 @@ def _accept_terms(user_id: int):
 
 
 def _count_available_by_country() -> Dict[str, int]:
-    """
-    به‌جای یه query جدا برای هر کشور (N+1 که باعث کندی میشد)، تمام
-    شماره‌های فروخته‌نشده رو با یه query میگیره و توی پایتون میشمره.
-    فقط ستون country رو میگیره (نه کل ردیف) تا سریع‌تر باشه.
-    """
+\
+\
+\
+\
+       
     res = (
         _sb().table("splus_virtual_numbers")
         .select("country")
@@ -451,7 +451,7 @@ def _count_available_by_country() -> Dict[str, int]:
 
 
 def _get_countries() -> List[Dict]:
-    """فقط کشورهایی که شماره موجود (فروخته‌نشده) دارند + قیمت تنظیم‌شده."""
+                                                                           
     res = _sb().table("splus_country_prices").select("*").order("country").execute()
     countries = res.data or []
     counts = _count_available_by_country()
@@ -465,7 +465,7 @@ def _get_countries() -> List[Dict]:
 
 
 def _get_all_countries_with_count() -> List[Dict]:
-    """همه کشورها با تعداد شماره موجود (برای پنل ادمین)."""
+                                                           
     res = _sb().table("splus_country_prices").select("*").order("country").execute()
     countries = res.data or []
     counts = _count_available_by_country()
@@ -522,7 +522,7 @@ def _mark_sold(number_id: int, user_id: int):
 
 
 def _restore_number(number_id: int):
-    """شماره‌ی فروخته‌شده رو به حالت «نفروخته» برمیگردونه تا دوباره قابل‌خرید بشه."""
+                                                                                     
     _sb().table("splus_virtual_numbers").update(
         {"sold": False, "sold_to": None, "sold_at": None}
     ).eq("id", number_id).execute()
@@ -627,27 +627,27 @@ def _sold_numbers() -> List[Dict]:
 
 
 def _sync_numbers_from_accounts() -> Dict[str, Any]:
-    """
-    شماره‌های جدول accounts رو میخونه و اگه:
-      - با +98 شروع نشن (ایران نباشن)
-      - هنوز در splus_virtual_numbers نباشن
-    اضافه‌شون میکنه.
-
-    ⚠️ این تابع هیچ اتصالی به تلگرام (Telethon) برقرار نمیکنه —
-    فقط یه select/insert ساده روی جدول accounts و splus_virtual_numbers
-    توی Supabase انجام میده. اتصال واقعی به اکانت تلگرامی فقط توی
-    _read_tg_code / _get_last_msg_id اتفاق میفته (موقع دریافت کد).
-
-    خروجی یه گزارش کامل میده تا مشخص بشه دقیقاً چی شد:
-      {
-        "total_accounts":   تعداد کل ردیف‌های accounts با session,
-        "no_phone":         تعداد ردیف‌هایی که phone خالی داشتن,
-        "iran_filtered":    تعداد شماره‌های +98 که رد شدن,
-        "already_existed":  تعداد شماره‌هایی که قبلاً در splus بودن,
-        "added":            {country: count} شماره‌های تازه اضافه‌شده,
-        "added_total":      مجموع شماره‌های تازه اضافه‌شده,
-      }
-    """
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+       
     report: Dict[str, Any] = {
         "total_accounts":  0,
         "no_phone":        0,
@@ -729,7 +729,7 @@ def _sync_numbers_from_accounts() -> Dict[str, Any]:
 
 
 async def _auto_sync_loop():
-    """حلقه background که هر SYNC_INTERVAL_SEC شماره‌ها رو sync میکنه."""
+                                                                         
     await asyncio.sleep(10)                                           
     while True:
         try:
@@ -871,7 +871,7 @@ class SPlusClient:
         self, chat_id: str, photo_file_id: str, caption: str = "",
         reply_markup: Optional[Dict] = None, parse_mode: str = "Markdown",
     ) -> Optional[str]:
-        """عکس رو با همون file_id (بدون آپلود دوباره) به یه چت دیگه می‌فرسته."""
+                                                                                
         sess = await self._sess()
         payload: Dict[str, Any] = {
             "chat_id": chat_id,
@@ -895,7 +895,7 @@ class SPlusClient:
         self, chat_id: str, message_id: str, caption: str,
         reply_markup: Optional[Dict] = None, parse_mode: str = "Markdown",
     ) -> bool:
-        """کپشن یه پیام عکس‌دار رو ادیت میکنه (برای تغییر وضعیت فیش به تأیید/رد)."""
+                                                                                    
         sess = await self._sess()
         payload: Dict[str, Any] = {
             "chat_id": chat_id,
@@ -920,7 +920,7 @@ class SPlusClient:
         self, chat_id: str, message_id: str, text: str,
         reply_markup: Optional[Dict] = None, parse_mode: str = "Markdown",
     ) -> bool:
-        """متن یه پیام متنی (نه عکسی) رو ادیت میکنه."""
+                                                       
         sess = await self._sess()
         payload: Dict[str, Any] = {
             "chat_id": chat_id,
@@ -969,23 +969,23 @@ _ZERO_HASH_SPECIAL_IDS = {777000}
 
 
 async def _resolve_verification_entity(client):
-    """
-    منبع کد تأیید سروش‌پلاس، بات @VerificationCodes (آیدی عددی 489000)
-    هست — یه بات معمولیه، نه اکانت ویژه‌ی تلگرام مثل 777000. برای
-    بات‌های معمولی نمیشه با access_hash=0 بهشون وصل شد (اون ترفند فقط
-    برای چندتا اکانت خاص تلگرام مجازه)، پس باید واقعاً resolve بشه.
-
-    سه لایه تلاش می‌کنیم:
-      ۱. اگه TG_VERIFICATION_BOT یه آیدی عددی خاص (مثل 777000) باشه،
-         مستقیم با InputPeerUser(id, 0) میسازیمش.
-      ۲. وگرنه (مثل یوزرنیم @VerificationCodes) با resolve معمولی
-         یوزرنیم تلگرام (client.get_entity) پیداش می‌کنیم — این همون
-         کاریه که برای هر بات/اکانت عمومی دیگه هم انجام میشه.
-      ۳. اگه مرحله‌ی ۲ fail شد (مثلاً یوزرنیم عوض شده یا موقتاً در
-         دسترس نیست)، توی دیالوگ‌های همین اکانت می‌گردیم دنبال آیدی
-         عددی 489000 — چون این بات قبلاً به این اکانت پیام داده، باید
-         توی لیست چت‌هاش با access_hash معتبر باشه.
-    """
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+       
     from telethon.tl.types import InputPeerUser
 
 
@@ -1027,10 +1027,10 @@ async def _resolve_verification_entity(client):
 
 
 async def _get_last_msg_id(phone: str) -> int:
-    """
-    آخرین ID پیام بات Verification Codes رو قبل از شروع خرید میگیره.
-    این برای جلوگیری از باگ race condition استفاده میشه.
-    """
+\
+\
+\
+       
     phone_norm = _normalize_phone(phone)
     try:
         from core.engine import make_client
@@ -1067,16 +1067,16 @@ async def _read_tg_code_detailed(
     timeout: int = CODE_WAIT_SEC,
     last_known_id: int = 0,
 ) -> CodeResult:
-    """
-    منتظر کد میمونه. last_known_id باید از _get_last_msg_id قبل
-    از تحویل شماره گرفته شده باشه تا race condition نداشته باشیم.
-
-    ✅ FIX: برخلاف نسخه‌ی قبلی که هر خطایی (اتصال، پراکسی، احراز هویت،
-    import ماژول) رو بی‌صدا می‌گرفت و فوری None برمی‌گردوند (در نتیجه
-    کاربر حس می‌کرد اصلاً صبر نکرد)، این نسخه هر مرحله رو جدا try میکنه
-    و دقیقاً گزارش میده کجا و با چه خطایی fail شده، به‌علاوه چند ثانیه
-    واقعاً طول کشیده.
-    """
+\
+\
+\
+\
+\
+\
+\
+\
+\
+       
     t0 = time.monotonic()
     phone_norm = _normalize_phone(phone)
     client = None
@@ -1209,7 +1209,7 @@ async def _read_tg_code(
     timeout: int = CODE_WAIT_SEC,
     last_known_id: int = 0,
 ) -> Optional[str]:
-    """سازگاری با کدهای قبلی — فقط کد رو برمیگردونه (بدون جزئیات خطا)."""
+                                                                         
     r = await _read_tg_code_detailed(phone, timeout, last_known_id)
     return r.code
 
@@ -1572,17 +1572,17 @@ class SPlusBot:
 
     @staticmethod
     def _buyer_line(upd: SPUpdate) -> str:
-        """یه خط استاندارد شامل اسم + یوزرنیم + آیدی خریدار میسازه."""
+                                                                      
         uname = f"@{upd.username}" if upd.username else "_(بدون یوزرنیم)_"
         return f"{upd.first_name} — {uname} — `{upd.user_id}`"
 
     async def _receipt_text_handler(self, upd: SPUpdate, sess: UserSession):
-        """
-        ✅ هم عکس فیش (حالت عادی) و هم فالبک متنی رو پشتیبانی میکنه.
-        ✅ یوزرنیم خریدار توی پیام ادمین میاد.
-        ✅ message_id هر کپی که به هر ادمین فرستاده میشه ذخیره میشه تا
-           بعداً (موقع تأیید/رد) بشه همون پیام رو ادیت کرد.
-        """
+\
+\
+\
+\
+\
+           
         cid        = upd.chat_id
         has_photo  = bool(upd.photo_file_id)
         txt        = upd.text.strip()
@@ -1634,15 +1634,15 @@ class SPlusBot:
         await self._send(cid, "✅ فیش دریافت شد. منتظر تأیید پشتیبانی باشید.")
 
     async def _mark_receipt_messages(self, upd: SPUpdate, order: Dict, status_line: str):
-        """
-        پیام فیشی که قبلاً به هر ادمین فرستاده شده بود رو ادیت میکنه و
-        وضعیت (تأیید/رد) رو بهش اضافه میکنه + دکمه‌ها رو حذف میکنه، به‌جای
-        اینکه یه پیام جدید جدا بفرسته.
-
-        اگه این سفارش به هر دلیلی (مثلاً سفارش‌های قدیمی‌تر یا شارژ کیف‌پول)
-        پیام فیش ذخیره‌شده نداشته باشه، به‌جاش یه پیام ساده‌ی تأییدیه فقط
-        برای همون ادمینی که دکمه رو زده می‌فرستیم تا بی‌جواب نمونه.
-        """
+\
+\
+\
+\
+\
+\
+\
+\
+           
         admin_msgs: Dict[str, str] = order.get("admin_msgs") or {}
         if not admin_msgs:
             await self._send(upd.chat_id, f"سفارش #{order['id']}:\n{status_line}")
@@ -1708,10 +1708,10 @@ class SPlusBot:
         )
 
     async def _deliver_number(self, cid: str, uid: str, num: Optional[Dict], order_id: int, sess: UserSession):
-        """
-        شماره رو تحویل میده.
-        FIX: last_known_id رو قبل از نمایش شماره میگیره تا race condition نداشته باشیم.
-        """
+\
+\
+\
+           
         phone = num["phone"] if num else "—"
         await asyncio.to_thread(_update_order, order_id, status="delivered")
 
@@ -1985,7 +1985,7 @@ class SPlusBot:
         return False
 
     async def _owner_sync_now(self, upd: SPUpdate):
-        """دستی sync میکنه و گزارش کامل (تشخیصی) نشون میده."""
+                                                              
         cid = upd.chat_id
         await self._send(cid, "🔄 در حال sync شماره‌ها از جدول accounts...")
         try:
@@ -2214,11 +2214,11 @@ class SPlusBot:
 
 
 def flag_for(country: str) -> str:
-    """
-    پرچم یه کشور رو برمیگردونه.
-    ✅ PERF: اول لیست محلی (بدون network) چک میشه که سریع‌تره؛
-    فقط اگه توی لیست محلی نبود (کشور نامتعارف) سراغ دیتابیس میره.
-    """
+\
+\
+\
+\
+       
     for _, cname, cflag in _COUNTRY_PREFIX_MAP:
         if cname == country:
             return cflag

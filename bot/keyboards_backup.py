@@ -1,4 +1,4 @@
-"""کیبوردها — aiogram 3"""
+                          
 from aiogram.types import (
     ReplyKeyboardMarkup, KeyboardButton,
     InlineKeyboardMarkup, InlineKeyboardButton,
@@ -17,7 +17,7 @@ def main_menu() -> ReplyKeyboardMarkup:
 
 
 def use_members_menu() -> InlineKeyboardMarkup:
-    """منوی استفاده از اکانت‌ها (بدون ربات ممبر گیر)"""
+                                                       
     b = InlineKeyboardBuilder()
     b.button(text="🚀 استارت ربات",          callback_data="mem:start_bot")
     b.button(text="👥 عضو شدن توی گروه",     callback_data="mem:join_group")
@@ -28,7 +28,7 @@ def use_members_menu() -> InlineKeyboardMarkup:
 
 
 def forced_join_menu(enabled: bool) -> InlineKeyboardMarkup:
-    """منوی اصلی جوین توی جوین اجباری"""
+                                        
     b = InlineKeyboardBuilder()
     status_text = "✅ فعال" if enabled else "❌ غیرفعال"
     b.button(text=f"▶️ اجرای جوین اجباری",   callback_data="fj:run")
@@ -40,7 +40,7 @@ def forced_join_menu(enabled: bool) -> InlineKeyboardMarkup:
 
 
 def forced_join_settings_menu(fwd_enabled: bool = False) -> InlineKeyboardMarkup:
-    """منوی تنظیمات جوین توی جوین اجباری"""
+                                           
     b = InlineKeyboardBuilder()
     fwd_lbl = "✅ فوروارد فعال" if fwd_enabled else "❌ فوروارد غیرفعال"
     b.button(text="🔛 خاموش/روشن جوین",          callback_data="fj:toggle")
@@ -147,7 +147,7 @@ def settings_menu() -> InlineKeyboardMarkup:
 
 
 def smart_scheduler_menu(mode: str) -> InlineKeyboardMarkup:
-    """منوی مدیریت شیفت هوشمند"""
+                                 
     b = InlineKeyboardBuilder()
     if mode == "auto":
 
@@ -163,7 +163,7 @@ def smart_scheduler_menu(mode: str) -> InlineKeyboardMarkup:
 
 
 def viewguard_menu() -> InlineKeyboardMarkup:
-    """منوی تنظیمات ViewGuard"""
+                                
     b = InlineKeyboardBuilder()
     b.button(text="📊 آمار لحظه‌ای",        callback_data="vg:stats")
     b.button(text="🔄 ریست آمار امروز",     callback_data="vg:reset")
@@ -190,7 +190,7 @@ def group_menu() -> InlineKeyboardMarkup:
 
 
 def shift_timing_menu() -> InlineKeyboardMarkup:
-    """منوی پیش‌فرض‌های بازه شیفت"""
+                                    
     b = InlineKeyboardBuilder()
     presets = [
         ("⚡ ۵-۱۰ دقیقه",   "5",  "10"),
@@ -208,7 +208,7 @@ def shift_timing_menu() -> InlineKeyboardMarkup:
 
 
 def num_shifts_menu(current: int) -> InlineKeyboardMarkup:
-    """منوی تغییر تعداد شیفت‌ها با دکمه‌های + و -"""
+                                                    
     b = InlineKeyboardBuilder()
     if current > 1:
         b.button(text=f"➖ کم کردن  ({current - 1})", callback_data=f"ns:set:{current - 1}")
@@ -221,7 +221,7 @@ def num_shifts_menu(current: int) -> InlineKeyboardMarkup:
 
 
 def shift_select_menu(current: int, num_shifts: int = 0) -> InlineKeyboardMarkup:
-    """منوی انتخاب شیفت فعال (داینامیک) + حالت همه شیفت‌ها (0)"""
+                                                                 
     if num_shifts <= 0:
         try:
             from core.pool import POOL
@@ -254,7 +254,7 @@ def cancel_menu() -> InlineKeyboardMarkup:
 
 
 def add_method_menu() -> InlineKeyboardMarkup:
-    """انتخاب روش افزودن اکانت: شماره، سشن متنی، یا فایل سشن"""
+                                                               
     b = InlineKeyboardBuilder()
     b.button(text="📱 افزودن با شماره",          callback_data="add:method:phone")
     b.button(text="🔑 افزودن با String Session",  callback_data="add:method:session")

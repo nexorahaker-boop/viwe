@@ -1,4 +1,4 @@
-"""Proxy Loader — خواندن account_proxy.json با cache"""
+                                                       
 import json
 import time
 from pathlib import Path

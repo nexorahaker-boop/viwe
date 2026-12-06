@@ -73,7 +73,7 @@ class Config:
 
     @classmethod
     def validate_polling(cls):
-        """اعتبارسنجی برای حالت Polling — بدون نیاز به WEBHOOK_BASE_URL"""
+                                                                          
         e = []
         if not cls.API_ID: e.append("API_ID")
         if not cls.API_HASH or len(cls.API_HASH) != 32: e.append("API_HASH")

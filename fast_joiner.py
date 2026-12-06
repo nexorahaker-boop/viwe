@@ -1,4 +1,4 @@
-"""Fast Joiner — همه اکانت‌ها سریع join بشن"""
+                                              
 import asyncio
 import json
 import sys

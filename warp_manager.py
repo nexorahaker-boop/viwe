@@ -1,6 +1,6 @@
-"""
-WARP Manager — ساده و کارکرده
-"""
+\
+\
+   
 import json, subprocess, time, shutil, re, random, os
 from pathlib import Path
 from datetime import datetime

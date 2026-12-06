@@ -1,4 +1,4 @@
-"""Engine — Telethon Client maker + instant_view"""
+                                                   
 import asyncio
 import sys
 from pathlib import Path
@@ -17,14 +17,14 @@ from models import database as db
 
 
 def fix_session_padding(raw: str) -> str:
-    """رفع padding ناقص در String Session.
-
-    خیلی از ابزارها (و کاربرها موقع کپی/پیست) کاراکترهای '=' انتهای
-    base64 رو حذف می‌کنن که باعث خطای ``Incorrect padding`` در
-    ``StringSession.decode`` می‌شه. این تابع رشته رو اصلاح می‌کنه:
-    نسخه (کاراکتر اول) دست‌نخورده می‌مونه، فاصله/نیوخط اضافه حذف
-    می‌شه و '=' کم‌شده به انتهای بخش base64 اضافه می‌شه.
-    """
+\
+\
+\
+\
+\
+\
+\
+       
     raw = (raw or "").strip()
     if not raw:
         return raw
@@ -37,13 +37,13 @@ def fix_session_padding(raw: str) -> str:
 
 
 class _BorrowedClient:
-    """پروکسی روی کلاینت زنده‌ی pool.
-
-    اگه دو کلاینت با یه session همزمان وصل بشن تلگرام AuthKeyDuplicatedError میده و
-    session برای همیشه می‌میره. این wrapper کلاینت خود pool رو قرض می‌ده و
-    connect/disconnect رو بی‌اثر می‌کنه تا کد قدیمی (connect → کار → disconnect)
-    بدون دست‌زدن بهش امن بشه.
-    """
+\
+\
+\
+\
+\
+\
+       
     __slots__ = ("_c",)
 
     def __init__(self, real):
@@ -66,7 +66,7 @@ class _BorrowedClient:
 
 
 def _pool_client(phone):
-    """کلاینت زنده‌ی pool برای این شماره (اگه باشه)."""
+                                                       
     import sys as _sys
     mod = _sys.modules.get("core.pool")
     pool = getattr(mod, "POOL", None) if mod else None
@@ -80,10 +80,10 @@ def _pool_client(phone):
 
 
 def make_client(session_string, proxy=None, phone=None, shared=True):
-    """ساخت کلاینت با proxy per-phone.
-
-    shared=True: اگه همین اکانت توی pool وصله، همون کلاینت قرض داده میشه (نه یه اتصال دوم).
-    pool خودش shared=False میده."""
+\
+\
+\
+                                   
     if shared and phone and not proxy:
         live = _pool_client(phone)
         if live is not None:
@@ -140,8 +140,8 @@ async def health_check(client):
 
 
 async def instant_read(client, entity, max_id=0):
-    """علامت خوانده‌شد. send_read_acknowledge خودش برای کانال/سوپرگروه
-    channels.ReadHistory و برای چت معمولی messages.ReadHistory رو انتخاب می‌کنه."""
+\
+                                                                                   
     try:
         r = await client.send_read_acknowledge(entity, max_id=max_id or None)
         return {"ok": True, "result": r}

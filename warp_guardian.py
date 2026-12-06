@@ -1,11 +1,11 @@
-"""
-WARP Guardian — نسخه دیروز (کارکرده)
-- هر 30s چک
-- هدف: 5 IP
-- فقط process مرده رو restart می‌کنه
-- IP سالم رو نمی‌کشه
-- register جدید تدریجی
-"""
+\
+\
+\
+\
+\
+\
+\
+   
 import json, subprocess, time, shutil, re, random, os
 from pathlib import Path
 from datetime import datetime
@@ -93,7 +93,7 @@ def kill_instance(d):
 
 
 def restart_instance(d):
-    """restart فقط اگه config هست"""
+                                    
     conf = d / "wireproxy.conf"
     if not conf.exists():
         return False

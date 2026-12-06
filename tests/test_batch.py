@@ -1,4 +1,4 @@
-"""تست multi-id در GetMessagesViewsRequest"""
+                                             
 import asyncio, sys
 sys.path.insert(0, '/root/tg_master_bot')
 from config import Config

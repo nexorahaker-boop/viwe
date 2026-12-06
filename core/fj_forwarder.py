@@ -1,14 +1,14 @@
-"""
-fj_forwarder — Forward پست‌های گروه مبدا به کانال‌های جوین‌شده از طریق جوین اجباری
-
-معماری:
-  - Listener وقتی پست جدید تشخیص میده، msg_id رو تو queue می‌ذاره
-  - FJForwarder از همون queue یا یه signal جدا می‌خونه
-  - fj_pending_leaves رو پارس می‌کنه → {phone: [channels]}
-  - پست رو بین اکانت‌ها تقسیم می‌کنه (هر اکانت سهم خودش)
-  - هر اکانت پست رو به کانال‌های خودش forward می‌کنه
-  - تاخیر رندوم بین forward‌ها برای طبیعی بودن
-"""
+\
+\
+\
+\
+\
+\
+\
+\
+\
+\
+   
 
 import asyncio
 import json
@@ -34,11 +34,11 @@ def is_forward_enabled() -> bool:
 
 
 def _get_pending_map() -> dict[str, list[str]]:
-    """
-    fj_pending_leaves رو می‌خونه و یه dict برمی‌گردونه:
-    { phone: [channel_url, ...] }
-    فقط رکوردهایی که هنوز leave_at نرسیده.
-    """
+\
+\
+\
+\
+       
     raw = db.get_setting("fj_pending_leaves", "[]")
     try:
         rows = json.loads(raw)
@@ -57,12 +57,12 @@ def _get_pending_map() -> dict[str, list[str]]:
 
 
 def _split_work(phones: list[str], msg_count: int) -> list[tuple[str, int, int]]:
-    """
-    تقسیم batch پیام‌ها بین اکانت‌ها.
-    برمی‌گردونه: [(phone, start_idx, end_idx), ...]
-    مثال: 100 پیام، 10 اکانت → هر اکانت 10 تا
-    اکانت‌ها رندوم shuffle میشن تا ترتیب ثابت نباشه.
-    """
+\
+\
+\
+\
+\
+       
     if not phones or msg_count == 0:
         return []
     phones = list(phones)
@@ -83,10 +83,10 @@ def _split_work(phones: list[str], msg_count: int) -> list[tuple[str, int, int]]
 
 async def _forward_one(phone: str, channels: list[str],
                         source_entity, msg_ids: list[int]) -> dict:
-    """
-    یه اکانت مشخص، لیست msg_ids رو از source به همه channels خودش forward میکنه.
-    برمی‌گردونه: {ok: int, fail: int}
-    """
+\
+\
+\
+       
     from telethon.tl.functions.messages import ForwardMessagesRequest
     from telethon.tl.types import InputChannel
 
@@ -141,12 +141,12 @@ async def _forward_one(phone: str, channels: list[str],
 
 
 async def _process_batch(source_id, msg_ids: list[int]):
-    """
-    یه batch از msg_ids رو پردازش می‌کنه:
-    1. pending map رو می‌کشه
-    2. تقسیم کار بین اکانت‌ها
-    3. هر اکانت forward می‌کنه
-    """
+\
+\
+\
+\
+\
+       
     if not msg_ids:
         return
 
@@ -213,7 +213,7 @@ class FJForwarder:
             self._task.cancel()
 
     async def _resolve_source(self):
-        """entity گروه مبدا رو resolve می‌کنه (با cache)"""
+                                                           
         if self.source_entity is not None:
             return self.source_entity
         target = Config.TARGET_CHANNEL_ID or Config.TARGET_CHANNEL_USERNAME
@@ -232,9 +232,9 @@ class FJForwarder:
         return None
 
     async def _loop(self):
-        """
-        queue رو می‌خونه، batch جمع می‌کنه، پردازش می‌کنه.
-        """
+\
+\
+           
         while self._running:
             try:
 

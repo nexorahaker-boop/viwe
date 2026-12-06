@@ -1,6 +1,6 @@
-"""
-تست view با پیام موجود — خطای دقیق هر اکانت
-"""
+\
+\
+   
 import asyncio
 import sys
 import traceback
@@ -15,7 +15,7 @@ from telethon.errors import FloodWaitError
 
 
 async def test_one(phone, target, msg_id):
-    """تست view با یه اکانت"""
+                              
     ss = db.get_session(phone)
     if not ss:
         return phone, "NO_SESSION", ""

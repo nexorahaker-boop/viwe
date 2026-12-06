@@ -1,7 +1,7 @@
-"""
-توزیع ۷۸ اکانت روی IPهای سالم
-هر IP تعداد مساوی اکانت می‌گیره
-"""
+\
+\
+\
+   
 import json
 import sys
 from pathlib import Path

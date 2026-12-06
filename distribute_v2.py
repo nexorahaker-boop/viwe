@@ -1,6 +1,6 @@
-"""
-توزیع اکانت‌ها روی همه IPها (WARP + Public)
-"""
+\
+\
+   
 import json
 import sys
 from pathlib import Path

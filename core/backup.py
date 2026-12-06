@@ -1,9 +1,9 @@
-"""
-سیستم بکاپ خودکار
-- هر ساعت: دیتابیس + healthy_ports + .env
-- ۷ روز نگه‌داری
-- فرمت: tar.gz
-"""
+\
+\
+\
+\
+\
+   
 import asyncio
 import subprocess
 import shutil
@@ -23,7 +23,7 @@ KEEP_DAYS = 7
 
 
 def create_backup():
-    """ساخت یه بکاپ کامل"""
+                           
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     backup_file = BACKUP_DIR / f"backup_{timestamp}.tar.gz"
 
@@ -73,7 +73,7 @@ def create_backup():
 
 
 def cleanup_old():
-    """حذف بکاپ‌های قدیمی‌تر از KEEP_DAYS روز"""
+                                                
     cutoff = datetime.now() - timedelta(days=KEEP_DAYS)
     removed = 0
     for f in BACKUP_DIR.glob("backup_*.tar.gz"):
@@ -89,7 +89,7 @@ def cleanup_old():
 
 
 async def backup_loop(interval_hours=1):
-    """حلقه بکاپ هر N ساعت"""
+                             
     await asyncio.sleep(60)                   
     while True:
         try:

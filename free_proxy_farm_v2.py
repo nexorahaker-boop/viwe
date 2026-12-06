@@ -1,11 +1,11 @@
-"""
-Proxy Farm v2 — سریع و هوشمند
-- فقط منابع با کیفیت بالا
-- فیلتر قبل از تست (حذف تکراریها)
-- 500 concurrent
-- تست 3s
-- فقط 3000 تا برتر
-"""
+\
+\
+\
+\
+\
+\
+\
+   
 import asyncio
 import aiohttp
 import json

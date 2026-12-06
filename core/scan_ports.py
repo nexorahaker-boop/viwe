@@ -1,6 +1,6 @@
-"""
-اسکن پورت‌های سالم و ذخیره در فایل
-"""
+\
+\
+   
 import asyncio
 import json
 import sys

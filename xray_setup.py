@@ -1,7 +1,7 @@
-"""
-راه‌اندازی Xray با کانفیگ‌های VLESS
-هر کانفیگ → یه SOCKS5 محلی
-"""
+\
+\
+\
+   
 import json, subprocess, os, shutil, time, urllib.parse, re, base64
 from pathlib import Path
 
@@ -72,7 +72,7 @@ def install_xray():
 
 
 def build_config(cfg):
-    """ساخت config Xray برای یه کانفیگ VLESS"""
+                                               
     return {
         "log": {"loglevel": "warning"},
         "inbounds": [{

@@ -1,7 +1,7 @@
-"""
-تست: ۱۰ اکانت با ۱۰ پروکسی متفاوت → view روی یه پیام
-مقایسه با ۱۰ اکانت بدون پروکسی
-"""
+\
+\
+\
+   
 import asyncio
 import json
 import sys
@@ -15,7 +15,7 @@ from telethon import functions
 
 
 async def view_with_proxy(phone, proxy, target, msg_id):
-    """view با یه پروکسی مشخص"""
+                                
     ss = db.get_session(phone)
     if not ss:
         return phone, None, "NO_SESSION"
@@ -59,7 +59,7 @@ async def view_with_proxy(phone, proxy, target, msg_id):
 
 
 async def view_no_proxy(phone, target, msg_id):
-    """view بدون پروکسی (IP سرور)"""
+                                    
     ss = db.get_session(phone)
     if not ss:
         return phone, "NO_SESSION"

@@ -1,4 +1,4 @@
-"""نقطه ورود ربات — aiogram 3  حالت Polling (بدون نیاز به webhook/server)"""
+                                                                            
 import asyncio
 import logging
 import sys
@@ -36,7 +36,7 @@ _bg_tasks: set = set()
 
 
 async def group_listener_watchdog():
-    """هر ۳۰ ثانیه: اگه گروه تنظیم شده و ویو فعاله ولی لیسنر نمی‌چرخه، روشنش می‌کنه."""
+                                                                                       
     from core.listener import ensure_group_listener
     await asyncio.sleep(25)
     while True:

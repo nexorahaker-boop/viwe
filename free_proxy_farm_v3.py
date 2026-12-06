@@ -1,6 +1,6 @@
-"""
-Proxy Farm v3 — اصلاح‌شده و سریع
-"""
+\
+\
+   
 import asyncio
 import aiohttp
 import json

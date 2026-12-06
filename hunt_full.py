@@ -1,6 +1,6 @@
-"""
-Hunt Full — 20 دقیقه search + collection
-"""
+\
+\
+   
 import subprocess, time, shutil, re, random, json, socket, sys, asyncio, aiohttp
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -90,7 +90,7 @@ def kill_inst(d):
 
 
 def warp_register(idx, port):
-    """ثبت یه WARP"""
+                     
     d = POOL_DIR / f"warp_h_{idx}_{port}"
     if d.exists():
         shutil.rmtree(d, ignore_errors=True)
@@ -150,7 +150,7 @@ def warp_register(idx, port):
 
 
 def warp_hunt_batch(batch_size, start_port, collected_ips):
-    """یه دسته hunt"""
+                      
     print(f"\n  🎯 Batch: {batch_size} parallel | ports {start_port}+")
     results = []
     with ThreadPoolExecutor(max_workers=batch_size) as ex:
