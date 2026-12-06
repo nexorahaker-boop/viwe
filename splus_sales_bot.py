@@ -46,6 +46,11 @@ SUPPORT_IDS: List[int] = [
 ]
 TG_VERIFICATION_BOT = os.getenv("TG_VERIFICATION_BOT", "@VerificationCodes")
 
+SPLUS_FILE_BASE  = os.getenv("SPLUS_FILE_BASE", "https://api.splus.ir/file/bot").rstrip("/")
+TG_RECEIPT_ADMIN_ID = int(os.getenv("TG_RECEIPT_ADMIN_ID", "8296865861"))
+
+_splus_bot_instance: Optional["SPlusBot"] = None
+
 CODE_WAIT_SEC        = 90
 WALLET_MAX           = 2_000_000
 WALLET_WITHDRAW_MIN  = 50_000
@@ -950,9 +955,111 @@ class SPlusClient:
         except Exception:
             pass
 
+    async def get_file_bytes(self, file_id: str) -> Optional[bytes]:
+        sess = await self._sess()
+        try:
+            async with sess.get(
+                self._url("getFile"), params={"file_id": file_id}
+            ) as r:
+                data = await r.json()
+            if not data.get("ok"):
+                log.warning("splus getFile rejected (file_id=%s): %s", file_id, data)
+                return None
+            file_path = data["result"]["file_path"]
+            file_url = f"{SPLUS_FILE_BASE}{SPLUS_BOT_TOKEN}/{file_path}"
+            async with sess.get(file_url) as r2:
+                if r2.status != 200:
+                    log.warning("splus file download failed (status=%s): %s", r2.status, file_url)
+                    return None
+                return await r2.read()
+        except Exception as e:
+            log.warning("splus get_file_bytes error: %s", e)
+            return None
+
     async def close(self):
         if self._session and not self._session.closed:
             await self._session.close()
+
+
+class TelegramReceiptNotifier:
+    def __init__(self):
+        self._session: Optional[aiohttp.ClientSession] = None
+
+    async def _sess(self) -> aiohttp.ClientSession:
+        if self._session is None or self._session.closed:
+            self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=35))
+        return self._session
+
+    def _url(self, method: str) -> str:
+        from config import Config
+        return f"https://api.telegram.org/bot{Config.BOT_TOKEN}/{method}"
+
+    async def send_photo(self, chat_id: int, photo_bytes: bytes, caption: str, kb: Optional[Dict]) -> Optional[int]:
+        sess = await self._sess()
+        form = aiohttp.FormData()
+        form.add_field("chat_id", str(chat_id))
+        form.add_field("caption", caption)
+        form.add_field("parse_mode", "Markdown")
+        if kb:
+            form.add_field("reply_markup", json.dumps(kb, ensure_ascii=False))
+        form.add_field("photo", photo_bytes, filename="receipt.jpg", content_type="image/jpeg")
+        try:
+            async with sess.post(self._url("sendPhoto"), data=form) as r:
+                data = await r.json()
+            if data.get("ok"):
+                return data["result"]["message_id"]
+            log.warning("telegram sendPhoto rejected (chat_id=%s): %s", chat_id, data)
+        except Exception as e:
+            log.warning("telegram sendPhoto error: %s", e)
+        return None
+
+    async def send_text(self, chat_id: int, text: str, kb: Optional[Dict]) -> Optional[int]:
+        sess = await self._sess()
+        payload = {"chat_id": chat_id, "text": text, "parse_mode": "Markdown"}
+        if kb:
+            payload["reply_markup"] = kb
+        try:
+            async with sess.post(self._url("sendMessage"), json=payload) as r:
+                data = await r.json()
+            if data.get("ok"):
+                return data["result"]["message_id"]
+            log.warning("telegram sendMessage rejected (chat_id=%s): %s", chat_id, data)
+        except Exception as e:
+            log.warning("telegram sendMessage error: %s", e)
+        return None
+
+    async def edit_caption(self, chat_id: int, message_id: int, caption: str):
+        sess = await self._sess()
+        try:
+            async with sess.post(
+                self._url("editMessageCaption"),
+                json={"chat_id": chat_id, "message_id": message_id, "caption": caption, "parse_mode": "Markdown"},
+            ) as r:
+                await r.read()
+        except Exception as e:
+            log.warning("telegram editMessageCaption error: %s", e)
+
+    async def edit_text(self, chat_id: int, message_id: int, text: str):
+        sess = await self._sess()
+        try:
+            async with sess.post(
+                self._url("editMessageText"),
+                json={"chat_id": chat_id, "message_id": message_id, "text": text, "parse_mode": "Markdown"},
+            ) as r:
+                await r.read()
+        except Exception as e:
+            log.warning("telegram editMessageText error: %s", e)
+
+    async def close(self):
+        if self._session and not self._session.closed:
+            await self._session.close()
+
+
+tg_receipt_notifier = TelegramReceiptNotifier()
+
+
+def get_splus_bot_instance() -> Optional["SPlusBot"]:
+    return _splus_bot_instance
 
 
 def _normalize_phone(phone: str) -> str:
@@ -1571,14 +1678,14 @@ class SPlusBot:
         )
 
     @staticmethod
-    @staticmethod
     def _escape_md(text: str) -> str:
         for ch in ('_', '*', '[', ']', '(', ')', '~', '`', '>', '#', '+', '-', '=', '|', '{', '}', '.', '!'):
             text = text.replace(ch, f'\\{ch}')
         return text
 
+    @staticmethod
     def _buyer_line(upd: SPUpdate) -> str:
-        name  = SPlusSalesBot._escape_md(upd.first_name or "")
+        name  = SPlusBot._escape_md(upd.first_name or "")
         uname = f"@{upd.username}" if upd.username else "_(بدون یوزرنیم)_"
         return f"{name} — {uname} — `{upd.user_id}`"
 
@@ -1611,7 +1718,7 @@ class SPlusBot:
 
         num = await asyncio.to_thread(_get_number, order["number_id"])
         buyer_line = self._buyer_line(upd)
-        phone_safe = SPlusSalesBot._escape_md(num['phone'] if num else '—')
+        phone_safe = SPlusBot._escape_md(num['phone'] if num else '—')
         caption = (
             f"📥 *فیش واریزی جدید*\n\n"
             f"سفارش: #{sess.order_id}\n"
@@ -1620,53 +1727,111 @@ class SPlusBot:
             f"مبلغ: {order['amount']:,} تومان"
         )
         if not has_photo:
-            safe_txt = SPlusSalesBot._escape_md(txt[:300])
+            safe_txt = SPlusBot._escape_md(txt[:300])
             caption += f"\n\nمتن فیش:\n{safe_txt}"
 
+        tg_kb = {
+            "inline_keyboard": [[
+                {"text": f"✅ تأیید سفارش #{sess.order_id}", "callback_data": f"sp_confirm:{sess.order_id}"},
+                {"text": f"❌ رد سفارش #{sess.order_id}",    "callback_data": f"sp_reject:{sess.order_id}"},
+            ]]
+        }
+
+        tg_mid = None
+        if has_photo:
+            photo_bytes = await self.sp.get_file_bytes(upd.photo_file_id)
+            if photo_bytes:
+                tg_mid = await tg_receipt_notifier.send_photo(TG_RECEIPT_ADMIN_ID, photo_bytes, caption, tg_kb)
+            if not tg_mid:
+                fallback_caption = caption + "\n\n⚠️ دانلود عکس فیش از سروش موفق نشد."
+                tg_mid = await tg_receipt_notifier.send_text(TG_RECEIPT_ADMIN_ID, fallback_caption, tg_kb)
+        else:
+            tg_mid = await tg_receipt_notifier.send_text(TG_RECEIPT_ADMIN_ID, caption, tg_kb)
+
         admin_msgs: Dict[str, str] = {}
-        for admin_id in SUPPORT_IDS:
-            kb = _inline_grid([
-                (f"✅ تأیید سفارش #{sess.order_id}", f"confirm_order:{sess.order_id}"),
-                (f"❌ رد سفارش #{sess.order_id}",    f"reject_order:{sess.order_id}"),
-            ], cols=1)
-            if has_photo:
-                mid = await self.sp.send_photo(str(admin_id), upd.photo_file_id, caption, kb)
-                if not mid:
-                    mid = await self.sp.send(str(admin_id), caption, kb)
-            else:
-                mid = await self.sp.send(str(admin_id), caption, kb)
-            if mid:
-                admin_msgs[str(admin_id)] = mid
+        if tg_mid:
+            admin_msgs["tg"] = str(tg_mid)
+            admin_msgs["tg_is_photo"] = "1" if has_photo else "0"
 
         await asyncio.to_thread(_update_order, sess.order_id, admin_msgs=admin_msgs)
 
         sess.state = "idle"
-        await self._send(cid, "✅ فیش دریافت شد. منتظر تأیید پشتیبانی باشید.")
+        if tg_mid:
+            await self._send(cid, "✅ فیش دریافت شد. منتظر تأیید پشتیبانی باشید.")
+        else:
+            await self._send(cid, "✅ فیش دریافت شد، ولی ارسال به پشتیبانی با تأخیر مواجه شد. منتظر بمان.")
 
-    async def _mark_receipt_messages(self, upd: SPUpdate, order: Dict, status_line: str):
-\
-\
-\
-\
-\
-\
-\
-\
-           
-        admin_msgs: Dict[str, str] = order.get("admin_msgs") or {}
-        if not admin_msgs:
-            await self._send(upd.chat_id, f"سفارش #{order['id']}:\n{status_line}")
+    async def _admin_confirm_order(self, upd: SPUpdate, order_id: int):
+        if int(upd.user_id) not in SUPPORT_IDS:
             return
+        who = f"@{upd.username}" if upd.username else upd.first_name
+        await self.confirm_order_core(order_id, who, notify_chat_id=upd.chat_id)
 
+    async def _admin_reject_order(self, upd: SPUpdate, order_id: int):
+        if int(upd.user_id) not in SUPPORT_IDS:
+            return
+        who = f"@{upd.username}" if upd.username else upd.first_name
+        await self.reject_order_core(order_id, who, notify_chat_id=upd.chat_id)
+
+    async def confirm_order_core(self, order_id: int, who: str, notify_chat_id: Optional[str] = None) -> bool:
+        order = await asyncio.to_thread(_get_order, order_id)
+        if not order or order["status"] == "delivered":
+            if notify_chat_id:
+                await self._send(notify_chat_id, "⚠️ این سفارش قبلاً پردازش شده.")
+            return False
+
+        await asyncio.to_thread(_update_order, order_id, status="confirmed")
+        await asyncio.to_thread(_mark_sold, order["number_id"], order["user_id"])
+
+        await self._mark_receipt_messages_raw(order, f"✅ *تأیید شد* توسط {who}", notify_chat_id)
+
+        num = await asyncio.to_thread(_get_number, order["number_id"])
+        fake_sess = UserSession(number_id=order["number_id"], country=num["country"] if num else "")
+        await self._deliver_number(str(order["user_id"]), str(order["user_id"]), num, order_id, fake_sess)
+        return True
+
+    async def reject_order_core(self, order_id: int, who: str, notify_chat_id: Optional[str] = None) -> bool:
+        order = await asyncio.to_thread(_get_order, order_id)
+        if not order:
+            return False
+        await asyncio.to_thread(_update_order, order_id, status="cancelled")
+
+        await self._mark_receipt_messages_raw(order, f"❌ *رد شد* توسط {who}", notify_chat_id)
+
+        await self.sp.send(
+            str(order["user_id"]),
+            f"❌ متأسفانه سفارش شما (#{order_id}) تأیید نشد.\n"
+            f"برای اطلاعات بیشتر با پشتیبانی تماس بگیرید.",
+        )
+        return True
+
+    async def _mark_receipt_messages_raw(self, order: Dict, status_line: str, notify_chat_id: Optional[str]):
+        admin_msgs: Dict[str, str] = order.get("admin_msgs") or {}
+        tg_msg_id = admin_msgs.get("tg")
+        tg_is_photo = admin_msgs.get("tg_is_photo") == "1"
         is_photo = order.get("is_photo", False)
+
         base_caption = (
             f"📥 *فیش واریزی*\n\n"
             f"سفارش: #{order['id']}\n"
             f"مبلغ: {order['amount']:,} تومان\n\n"
             f"{status_line}"
         )
+
         any_edited = False
+        if tg_msg_id:
+            try:
+                if tg_is_photo:
+                    await tg_receipt_notifier.edit_caption(TG_RECEIPT_ADMIN_ID, int(tg_msg_id), base_caption)
+                else:
+                    await tg_receipt_notifier.edit_text(TG_RECEIPT_ADMIN_ID, int(tg_msg_id), base_caption)
+                any_edited = True
+            except Exception as e:
+                log.warning("edit telegram receipt message failed (msg=%s): %s", tg_msg_id, e)
+
         for admin_id, msg_id in admin_msgs.items():
+            if admin_id in ("tg", "tg_is_photo"):
+                continue
             try:
                 ok = (
                     await self.sp.edit_caption(admin_id, msg_id, base_caption)
@@ -1677,45 +1842,8 @@ class SPlusBot:
             except Exception as e:
                 log.warning("edit receipt message failed (admin=%s, msg=%s): %s", admin_id, msg_id, e)
 
-        if not any_edited:
-                                                                             
-                                                         
-            await self._send(upd.chat_id, f"سفارش #{order['id']}:\n{status_line}")
-
-    async def _admin_confirm_order(self, upd: SPUpdate, order_id: int):
-        if int(upd.user_id) not in SUPPORT_IDS:
-            return
-        order = await asyncio.to_thread(_get_order, order_id)
-        if not order or order["status"] == "delivered":
-            await self._send(upd.chat_id, "⚠️ این سفارش قبلاً پردازش شده.")
-            return
-
-        await asyncio.to_thread(_update_order, order_id, status="confirmed")
-        await asyncio.to_thread(_mark_sold, order["number_id"], order["user_id"])
-
-        who = f"@{upd.username}" if upd.username else upd.first_name
-        await self._mark_receipt_messages(upd, order, f"✅ *تأیید شد* توسط {who}")
-
-        num = await asyncio.to_thread(_get_number, order["number_id"])
-        fake_sess = UserSession(number_id=order["number_id"], country=num["country"] if num else "")
-        await self._deliver_number(str(order["user_id"]), str(order["user_id"]), num, order_id, fake_sess)
-
-    async def _admin_reject_order(self, upd: SPUpdate, order_id: int):
-        if int(upd.user_id) not in SUPPORT_IDS:
-            return
-        order = await asyncio.to_thread(_get_order, order_id)
-        if not order:
-            return
-        await asyncio.to_thread(_update_order, order_id, status="cancelled")
-
-        who = f"@{upd.username}" if upd.username else upd.first_name
-        await self._mark_receipt_messages(upd, order, f"❌ *رد شد* توسط {who}")
-
-        await self.sp.send(
-            str(order["user_id"]),
-            f"❌ متأسفانه سفارش شما (#{order_id}) تأیید نشد.\n"
-            f"برای اطلاعات بیشتر با پشتیبانی تماس بگیرید.",
-        )
+        if not any_edited and notify_chat_id:
+            await self._send(notify_chat_id, f"سفارش #{order['id']}:\n{status_line}")
 
     async def _deliver_number(self, cid: str, uid: str, num: Optional[Dict], order_id: int, sess: UserSession):
 \
@@ -2266,8 +2394,10 @@ async def start_splus_bot():
                                        
     asyncio.ensure_future(_auto_sync_loop())
 
+    global _splus_bot_instance
     client  = SPlusClient()
     bot     = SPlusBot(client)
+    _splus_bot_instance = bot
     backoff = 1.0
 
     while True:

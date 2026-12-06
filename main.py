@@ -54,7 +54,7 @@ async def fj_scheduler_loop():
     from core.entity import resolve_group_entity
     from telethon.tl.functions.channels import JoinChannelRequest
 
-    FJ_BOT_USERNAME = "vornixbazarbot"
+    FJ_BOT_USERNAMES = {"vornixbazarbot", "viewcenterjoin_bot"}
 
     await asyncio.sleep(30)                            
 
@@ -83,7 +83,7 @@ async def fj_scheduler_loop():
                 await asyncio.sleep(interval_sec)
                 continue
 
-
+                                
             batch_size = min(batch_size, len(active))                                                         
             start = batch_index % len(active)
             batch = (active + active)[start: start + batch_size]
@@ -114,7 +114,7 @@ async def fj_scheduler_loop():
                     async for message in client.iter_messages(entity, limit=10):
                         sender   = getattr(message, "sender", None)
                         username = getattr(sender, "username", "") or ""
-                        if username.lower() == FJ_BOT_USERNAME and message.buttons:
+                        if username.lower() in FJ_BOT_USERNAMES and message.buttons:
                             bot_msg = message
                             break
 
@@ -144,7 +144,7 @@ async def fj_scheduler_loop():
                                 pending.append({"phone": phone, "channel": ch, "leave_at": leave_at})
                             db.set_setting("fj_pending_leaves", json.dumps(pending))
 
-
+                                          
                     try:
                         await client.delete_messages(entity, [sent_msg.id])
                     except Exception:
@@ -178,7 +178,7 @@ async def _boot_fixed_channel_listener():
 
         channels = _fch_load()
         if not channels:
-
+                                              
             old = db.get_setting("fixed_channel", "")
             if old:
                 channels = [{"username": old, "title": old, "reactions": []}]
@@ -271,7 +271,7 @@ async def on_startup():
     spawn(boot_pool_and_listener())
     spawn(_boot_fixed_channel_listener())
 
-
+                                           
     from splus_sales_bot import start_splus_bot
     spawn(start_splus_bot())
 

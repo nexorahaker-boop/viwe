@@ -70,7 +70,7 @@ async def guard_cb(cb: types.CallbackQuery) -> bool:
 
 def _extract_group_ref_from_msg(msg: types.Message):
                                                                                                                
-
+                                                                   
     origin = getattr(msg, "forward_origin", None)
     if origin is not None:
         chat = getattr(origin, "chat", None) or getattr(origin, "sender_chat", None)
@@ -78,7 +78,7 @@ def _extract_group_ref_from_msg(msg: types.Message):
         if cid:
             return db.normalize_group_id(int(cid))
 
-
+                                               
     fwd_chat = getattr(msg, "forward_from_chat", None)
     if fwd_chat is not None and getattr(fwd_chat, "id", None):
         return db.normalize_group_id(int(fwd_chat.id))
@@ -101,14 +101,14 @@ def _normalize_phone(raw: str) -> str | None:
 \
 \
        
-
+                            
     s = raw.translate(_FA_DIGITS)
-
+                                                            
     s = "".join(ch for ch in s if ch.isdigit() or ch == "+")
-
+                             
     if s.count("+") > 1:
         s = "+" + s.replace("+", "")
-
+                    
     if s.startswith("00"):
         s = "+" + s[2:]
     elif s.startswith("09") and 10 <= len(s) <= 11:
@@ -119,7 +119,7 @@ def _normalize_phone(raw: str) -> str | None:
         s = "+" + s
     elif not s.startswith("+") and s.isdigit() and len(s) >= 10:
         s = "+" + s
-
+                                       
     digits = s[1:] if s.startswith("+") else ""
     if not digits or not digits.isdigit() or not (7 <= len(digits) <= 15):
         return None
@@ -349,7 +349,7 @@ async def set_group_id(msg: types.Message, state: FSMContext):
     if isinstance(ref, str) and ref.startswith("invite:"):
         text += "💡 این لینک دعوت خصوصیه — موقع «عضویت همه اکانت‌ها» اکانت‌ها از همین لینک عضو می‌شن.\n"
 
-
+                                             
     try:
         from core.pool import POOL
         from core.entity import resolve_group_entity
@@ -548,7 +548,7 @@ async def _group_members_task(cb: types.CallbackQuery, group_id, mode: str):
                 await asyncio.wait_for(c.connect(), timeout=15)
                 entity = await resolve_group_entity(c, group_id, timeout=15)
                 if is_invite:
-
+                                                                                  
                     pass
                 elif mode == "join":
                     await c(JoinChannelRequest(entity))
@@ -640,7 +640,7 @@ async def cb_use_members(cb: types.CallbackQuery, state: FSMContext):
             f"🔢 تعداد اکانت: <b>{'همه' if acc_count == 0 else acc_count}</b> از {total}\n\n"
             f"با کلیک روی «اجرای جوین اجباری» همه اکانت‌ها\n"
             f"توی گروه هدف پیام می‌دن، پیامشون حذف میشه\n"
-            f"و ربات @vornixbazarbot پیام عضویت اجباری میده.\n"
+            f"و ربات‌های @vornixbazarbot / @viewcenterjoin_bot پیام عضویت اجباری میدن.\n"
             f"سپس اکانت‌ها عضو کانال‌های دکمه‌ای میشن و\n"
             f"بعد از {leave_days} روز لف میدن.\n\n"
             f"👇 گزینه مورد نظر:",
@@ -653,8 +653,8 @@ async def cb_use_members(cb: types.CallbackQuery, state: FSMContext):
         await _show_fixed_channels_list(cb.message)
 
     elif action == "forward_relay":
-
-
+                                                                              
+                                                                           
         await cb.answer()
         g1 = _get_group_id()
         g2 = _get_group2()
@@ -775,7 +775,7 @@ async def get_login_code(msg: types.Message, state: FSMContext):
             )
             return
 
-
+                                                             
         client.add_event_handler(_on_code, events.NewMessage(from_users=777000))
         handler_added = True
 
@@ -899,7 +899,7 @@ async def _probe_with_any_account(task_coro_factory, accounts: list, timeout: in
             result = await asyncio.wait_for(task_coro_factory(c), timeout=timeout)
             return result
         except dead_errors as e:
-
+                                                                    
             last_err = e
             db.debug_log("probe", a["phone"], "DEAD", str(e)[:80])
             try:
@@ -1044,7 +1044,7 @@ async def fch_confirm(cb: types.CallbackQuery, state: FSMContext):
     title = info.get("title", channel_target)
     await state.clear()
 
-
+                                                  
     _fch_add(channel_target, title, [])
 
     channels = _fch_load()
@@ -1136,7 +1136,7 @@ async def _fixed_channel_run_task(msg: types.Message, channel_target: str):
         await msg.answer("❌ هیچ اکانتی موجود نیست.")
         return
 
-
+                         
     progress = await msg.answer(
         f"⏳ <b>[{channel_target}] مرحله ۱: عضویت</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
@@ -1171,7 +1171,7 @@ async def _fixed_channel_run_task(msg: types.Message, channel_target: str):
         if idx < len(accounts):
             await asyncio.sleep(random.uniform(2, 5))
 
-
+                                                 
     await msg.answer(
         f"⏳ <b>[{channel_target}] مرحله ۲: دریافت ری‌اکشن‌ها...</b>",
         parse_mode="HTML",
@@ -1189,7 +1189,7 @@ async def _fixed_channel_run_task(msg: types.Message, channel_target: str):
     except Exception as e:
         db.debug_log("fixed_channel", "probe", "WARN", str(e))
 
-
+                                       
     channels = _fch_load()
     for ch in channels:
         if ch["username"] == channel_target:
@@ -1202,7 +1202,7 @@ async def _fixed_channel_run_task(msg: types.Message, channel_target: str):
         parse_mode="HTML",
     )
 
-
+                                          
     if last_msg_id:
         rp = await msg.answer(
             f"⏳ <b>[{channel_target}] مرحله ۳: ری‌اکشن (پست {last_msg_id})</b>\n"
@@ -1245,7 +1245,7 @@ async def _fixed_channel_run_task(msg: types.Message, channel_target: str):
             if idx < len(accounts):
                 await asyncio.sleep(random.uniform(1, 3))
 
-
+                                   
     if channel_target not in _fch_active_listeners:
         _fch_active_listeners.add(channel_target)
         spawn(_fixed_channel_listener(channel_target))
@@ -1280,7 +1280,7 @@ async def _fixed_channel_listener(channel_target: str):
     seen_ids: set[int] = set()
     poll_interval = 60
 
-
+                                              
     accounts = db.get_all_accounts()
     try:
         async def _init_seen(c):
@@ -1295,7 +1295,7 @@ async def _fixed_channel_listener(channel_target: str):
     while True:
         await asyncio.sleep(poll_interval)
 
-
+                                                           
         channels = _fch_load()
         ch_data = next((c for c in channels if c["username"] == channel_target), None)
         if not ch_data:
@@ -1305,7 +1305,7 @@ async def _fixed_channel_listener(channel_target: str):
 
         allowed_reactions = ch_data.get("reactions") or _DEFAULT_REACTIONS
 
-
+                             
         new_msg_ids: list[int] = []
         current_accounts = db.get_all_accounts()
         if not current_accounts:
@@ -1323,7 +1323,7 @@ async def _fixed_channel_listener(channel_target: str):
         except Exception as e:
             log.warning(f"[fch_listener:{channel_target}] poll error: {e}")
 
-
+                                  
         for mid in new_msg_ids:
             log.info(f"[fch_listener:{channel_target}] پست جدید {mid} — ری‌اکشن")
             for a in current_accounts:
@@ -1591,8 +1591,8 @@ async def cb_fj_run(cb: types.CallbackQuery):
     await cb.message.answer(
         "⏳ <b>شروع جوین توی جوین اجباری...</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n\n"
-        "📌 اکانت‌ها پیام می‌فرستن، ربات @vornixbazarbot\n"
-        "پیام رو حذف می‌کنه و لینک کانال‌ها رو میده.\n"
+        "📌 اکانت‌ها پیام می‌فرستن، ربات‌های @vornixbazarbot / @viewcenterjoin_bot\n"
+        "پیام رو حذف می‌کنن و لینک کانال‌ها رو میدن.\n"
         "سپس اکانت‌ها عضو کانال‌ها میشن.",
         parse_mode="HTML",
     )
@@ -1638,28 +1638,28 @@ async def _fj_run_task(cb: types.CallbackQuery, group_id):
                 errors.append(f"{phone}: unauthorized")
                 continue
 
-
+                                       
             entity = await resolve_group_entity(client, group_id, timeout=15)
             sent_msg = await client.send_message(entity, ".")
             await asyncio.sleep(3)
 
-
+                                                                   
             bot_msg = None
             async for message in client.iter_messages(entity, limit=10):
                 sender = getattr(message, "sender", None)
                 username = getattr(sender, "username", "") or ""
-                if username.lower() == "vornixbazarbot" and message.buttons:
+                if username.lower() in {"vornixbazarbot", "viewcenterjoin_bot"} and message.buttons:
                     bot_msg = message
                     break
 
             if bot_msg and bot_msg.buttons:
-
+                                                      
                 for row in bot_msg.buttons:
                     for btn in row:
                         url = getattr(btn, "url", None)
                         if url and "t.me" in url:
                             try:
-
+                                                 
                                 ch_entity = await client.get_entity(url)
                                 await client(JoinChannelRequest(ch_entity))
                                 joined_channels.append(url)
@@ -1667,7 +1667,7 @@ async def _fj_run_task(cb: types.CallbackQuery, group_id):
                             except Exception as je:
                                 pass
 
-
+                                             
             if joined_channels:
                 import json, time
                 leave_at = time.time() + leave_days * 86400
@@ -1681,7 +1681,7 @@ async def _fj_run_task(cb: types.CallbackQuery, group_id):
                 db.set_setting("fj_pending_leaves", json.dumps(pending))
 
             ok += 1
-
+                                    
             if i % 5 == 0 or i == total:
                 try:
                     await status_msg.edit_text(
@@ -1703,7 +1703,7 @@ async def _fj_run_task(cb: types.CallbackQuery, group_id):
                     pass
             await asyncio.sleep(2)
 
-
+                 
     err_text = ""
     for e in errors[:5]:
         err_text += f"\n🔴 <code>{e}</code>"
@@ -1780,7 +1780,7 @@ async def _fj_leave_all_task(cb: types.CallbackQuery):
                     pass
             await asyncio.sleep(2)
 
-
+                                
     db.set_setting("fj_pending_leaves", "[]")
 
     try:
@@ -1803,7 +1803,7 @@ async def mem_start_bot_link(msg: types.Message, state: FSMContext):
         await msg.answer("❌ لینک خالیه. دوباره بفرست یا انصراف بزن.")
         return
 
-
+                                                              
     import re
     username  = None
     start_param = None
@@ -1885,7 +1885,7 @@ async def _start_bot_all_task(msg: types.Message, username: str, start_param: st
                 except Exception:
                     pass
 
-
+                                 
         if idx % 5 == 0 or idx == len(accounts):
             try:
                 await progress_msg.edit_text(
@@ -1898,11 +1898,11 @@ async def _start_bot_all_task(msg: types.Message, username: str, start_param: st
             except Exception:
                 pass
 
-
+                                               
         if idx < len(accounts):
             await asyncio.sleep(random.uniform(delay_min, delay_max))
 
-
+                 
     text = (
         f"✅ <b>استارت ربات تموم شد</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
@@ -1978,7 +1978,7 @@ async def mem_join_count(msg: types.Message, state: FSMContext):
     if raw in ("همه", "all", "0"):
         count = total
     else:
-
+                                 
         _fa = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
         raw_en = raw.translate(_fa)
         if not raw_en.isdigit():
@@ -2027,17 +2027,17 @@ async def _join_target_group_all_task(msg: types.Message, group_target, limit: i
         await msg.answer("❌ هیچ اکانتی موجود نیست.")
         return
 
-
+                         
     accounts = all_accounts[:limit] if limit and limit < len(all_accounts) else all_accounts
 
     ok = 0
     errors: list[str] = []
     delay_min, delay_max = 3, 8
 
-
+                           
     is_invite_link = isinstance(group_target, str) and "t.me" in str(group_target)
 
-
+                               
     invite_hash = None
     if is_invite_link:
         import re
@@ -2059,7 +2059,7 @@ async def _join_target_group_all_task(msg: types.Message, group_target, limit: i
             await asyncio.wait_for(c.connect(), timeout=15)
 
             if invite_hash:
-
+                                 
                 await asyncio.wait_for(
                     c(ImportChatInviteRequest(invite_hash)),
                     timeout=20,
@@ -2343,7 +2343,7 @@ async def _run_account_health_check(msg: types.Message, accounts: list):
         else:
             skipped += 1
 
-
+                                                           
         if idx % UPDATE_EVERY == 0 or idx == total:
             dead_so_far = len(dead)
             try:
@@ -2360,7 +2360,7 @@ async def _run_account_health_check(msg: types.Message, accounts: list):
             except Exception:
                 pass
 
-
+                       
     dead_count = len(dead)
     dead_list_text = ""
     if dead_count:
@@ -2439,7 +2439,7 @@ async def cb_ns_set(cb: types.CallbackQuery):
         )
         return
 
-
+                                                       
     phones = list(POOL.all_phones)
     new_buckets = {i: [] for i in range(1, n + 1)}
     for idx, phone in enumerate(phones):
@@ -2452,7 +2452,7 @@ async def cb_ns_set(cb: types.CallbackQuery):
         f"👥 {len(phones)} اکانت توزیع شد",
         show_alert=True,
     )
-
+                                                   
     def _save_shifts():
         for idx, phone in enumerate(phones):
             bucket = (idx % n) + 1
@@ -2496,7 +2496,7 @@ async def cb_ns_redistribute(cb: types.CallbackQuery):
         new_buckets[bucket].append(phone)
     POOL.shifts = new_buckets
 
-
+                                                                                
     def _save_shifts():
         for idx, phone in enumerate(phones):
             bucket = (idx % n) + 1
@@ -2596,7 +2596,7 @@ async def cb_shift_select(cb: types.CallbackQuery):
     from core.pool import POOL
     old = POOL.active_shift
 
-
+                 
     old_label = "همه شیفت‌ها" if old == 0 else f"شیفت {old}"
     new_label  = "همه شیفت‌ها" if shift == 0 else f"شیفت {shift}"
     await cb.answer(f"⏳ {old_label} → {new_label} | در حال اتصال اکانت‌ها...")
@@ -2610,7 +2610,7 @@ async def cb_shift_select(cb: types.CallbackQuery):
                "errors": {"-": f"{type(e).__name__}: {e}"}}
 
     if shift == 0:
-
+                                                        
         shift_detail = "\n".join(
             f"  شیفت {i}: {len(POOL.shifts.get(i,[]))} اکانت"
             for i in range(1, 5)
@@ -2773,7 +2773,7 @@ async def _send_session_backup(cb: types.CallbackQuery):
     my_accounts = db.get_accounts_by_admin(admin_id)
     counts = db.get_admin_account_counts()
 
-
+                                                  
     lines = []
     for aid in Config.ADMIN_IDS:
         n = counts.get(aid, 0)
@@ -2794,7 +2794,7 @@ async def _send_session_backup(cb: types.CallbackQuery):
         )
         return
 
-
+                                                                    
     export = []
     for acc in my_accounts:
         try:
@@ -2959,7 +2959,7 @@ async def cb_stats(cb: types.CallbackQuery):
         last_swap_at = _SMART_STATE.get("last_swap_at") or "هنوز نشده"
         mode_label   = "🤖 خودکار" if mode == "auto" else "🔧 دستی"
 
-
+                       
         learn_lines = []
         for sid, m in _SMART_STATE.get("metrics", {}).items():
             if m.has_data:
@@ -3204,14 +3204,14 @@ async def add_session_file(msg: types.Message, state: FSMContext, bot: Bot):
     tmp_path = None
     c = None
     try:
-
+                               
         file_info = await bot.get_file(msg.document.file_id)
         with tempfile.NamedTemporaryFile(suffix=".session", delete=False) as tmp:
             tmp_path = tmp.name
 
         await bot.download_file(file_info.file_path, destination=tmp_path)
 
-
+                             
         try:
             conn = sqlite3.connect(tmp_path)
             cur  = conn.cursor()
@@ -3227,7 +3227,7 @@ async def add_session_file(msg: types.Message, state: FSMContext, bot: Bot):
             await state.clear()
             return
 
-
+                                             
         from telethon import TelegramClient
         session_base = tmp_path[:-len(".session")]                                       
         c = TelegramClient(session_base, Config.API_ID, Config.API_HASH)
@@ -3248,7 +3248,7 @@ async def add_session_file(msg: types.Message, state: FSMContext, bot: Bot):
             phone = "+" + phone
         phone_key = phone or f"id:{me.id}"
 
-
+                            
         try:
             exists = db.get_account(phone_key)
         except Exception:
@@ -3265,7 +3265,7 @@ async def add_session_file(msg: types.Message, state: FSMContext, bot: Bot):
 
         await _join_group(c)
 
-
+                                           
         ss = c.session.save()
         await c.disconnect()
 
@@ -3312,7 +3312,7 @@ async def add_session_file(msg: types.Message, state: FSMContext, bot: Bot):
             except Exception: pass
         await state.clear()
     finally:
-
+                               
         for ext in ("", ".session"):
             path = (tmp_path[:-len(".session")] if tmp_path and tmp_path.endswith(".session") else tmp_path or "") + ext
             if path and os.path.exists(path):
@@ -3372,13 +3372,13 @@ async def add_session_zip(msg: types.Message, state: FSMContext, bot: Bot):
     tmp_dir  = None
     zip_path = None
     try:
-
+                    
         tmp_dir  = tempfile.mkdtemp()
         zip_path = os.path.join(tmp_dir, "sessions.zip")
         file_info = await bot.get_file(msg.document.file_id)
         await bot.download_file(file_info.file_path, destination=zip_path)
 
-
+                                   
         with zipfile.ZipFile(zip_path, "r") as zf:
             session_names = [n for n in zf.namelist() if n.lower().endswith(".session")]
             if not session_names:
@@ -3403,7 +3403,7 @@ async def add_session_zip(msg: types.Message, state: FSMContext, bot: Bot):
             phone_label  = os.path.splitext(os.path.basename(name))[0]
             c = None
             try:
-
+                                                       
                 try:
                     ss_str = _sqlite_session_to_string(session_file)
                 except Exception as conv_err:
@@ -3411,7 +3411,7 @@ async def add_session_zip(msg: types.Message, state: FSMContext, bot: Bot):
                     skipped += 1
                     continue
 
-
+                               
                 c = TelegramClient(StringSession(ss_str), Config.API_ID, Config.API_HASH,
                                    connection_retries=2, retry_delay=1, timeout=20)
                 await asyncio.wait_for(c.connect(), timeout=20)
@@ -3428,7 +3428,7 @@ async def add_session_zip(msg: types.Message, state: FSMContext, bot: Bot):
                     phone = "+" + phone
                 phone_key = phone or f"id:{me.id}"
 
-
+                           
                 try:
                     exists = db.get_account(phone_key)
                 except Exception:
@@ -3468,7 +3468,7 @@ async def add_session_zip(msg: types.Message, state: FSMContext, bot: Bot):
                     try: await c.disconnect()
                     except Exception: pass
 
-
+                     
         report = (
             f"📦 <b>پردازش ZIP تموم شد</b>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
@@ -3498,7 +3498,7 @@ async def add_session_zip(msg: types.Message, state: FSMContext, bot: Bot):
         )
         await state.clear()
     finally:
-
+                           
         if tmp_dir and os.path.isdir(tmp_dir):
             import shutil
             try: shutil.rmtree(tmp_dir)
@@ -3585,7 +3585,7 @@ async def add_phone(msg: types.Message, state: FSMContext):
 
     async def _do_send_code() -> None:
         nonlocal c
-
+                      
         px = None
         try:
             from core.proxy_loader import get_proxy_for
@@ -3598,7 +3598,7 @@ async def add_phone(msg: types.Message, state: FSMContext):
         def _make_fresh_client(session=None, dc_id=None) -> TelegramClient:
                                                                 
             import random
-
+                                                     
             devices = [
                 ("Samsung Galaxy S23", "Android 13", "2.0.0"),
                 ("iPhone 14 Pro",      "iOS 16.5",   "9.6.3"),
@@ -3639,14 +3639,14 @@ async def add_phone(msg: types.Message, state: FSMContext):
             sent = await asyncio.wait_for(c.send_code_request(phone), timeout=35)
 
         except (PhoneMigrateError, NetworkMigrateError, UserMigrateError) as migrate_err:
-
-
+                                                                              
+                                                                         
             dc_id = migrate_err.new_dc
             try: await c.disconnect()
             except Exception: pass
 
             c = _make_fresh_client(dc_id=dc_id)
-
+                                              
             await asyncio.wait_for(c.connect(), timeout=30)
             sent = await asyncio.wait_for(c.send_code_request(phone), timeout=35)
 
@@ -3661,7 +3661,7 @@ async def add_phone(msg: types.Message, state: FSMContext):
         except AuthRestartError:
             raise Exception("AUTH_RESTART — session خراب شده، دوباره شروع کن")
 
-
+                                                                             
         session_after_send = c.session.save()
 
         _pending_clients[msg.from_user.id] = c
@@ -3689,7 +3689,7 @@ async def add_phone(msg: types.Message, state: FSMContext):
                 pass
         _pending_clients.pop(msg.from_user.id, None)
 
-
+                                                                                
     for attempt in range(2):
         try:
             await _do_send_code()
@@ -3702,7 +3702,7 @@ async def add_phone(msg: types.Message, state: FSMContext):
         except FloodWaitError as e:
             wait_sec = e.seconds
             if attempt == 0 and wait_sec <= 60:
-
+                                                                
                 await _cleanup_client()
                 c = None
                 mins, secs = divmod(wait_sec, 60)
@@ -3719,7 +3719,7 @@ async def add_phone(msg: types.Message, state: FSMContext):
                 )
                 continue
             else:
-
+                                                             
                 await _cleanup_client()
                 await state.clear()
                 mins, secs = divmod(wait_sec, 60)
@@ -3807,7 +3807,7 @@ async def add_phone(msg: types.Message, state: FSMContext):
 @router.message(StateFilter(AddAccount.waiting_code))
 async def add_code(msg: types.Message, state: FSMContext):
     if not await guard(msg): return
-
+                                                 
     raw_code = (msg.text or "").strip().translate(_FA_DIGITS)
     code = "".join(ch for ch in raw_code if ch.isdigit())
     if not code or len(code) < 4:
@@ -3871,7 +3871,7 @@ async def add_code(msg: types.Message, state: FSMContext):
             "• کد منقضی نشده باشه\n\n"
             "دوباره کد رو وارد کن:"
         )
-
+                                                                 
 
     except PhoneCodeExpiredError:
         await msg.answer(
@@ -4040,13 +4040,13 @@ async def cb_viewguard(cb: types.CallbackQuery, state: FSMContext):
         )
 
     elif action == "reset":
-
+                                 
         from core.view_guard import _AccountState
         for st in VIEW_GUARD._state.values():
             st.views_today = 0
             st.day_key     = ""
         await cb.answer("✅ آمار ویو همه اکانت‌ها ریست شد", show_alert=True)
-
+                   
         stats = VIEW_GUARD.stats()
         try:
             await cb.message.edit_text(
@@ -4421,7 +4421,7 @@ async def _sbw_run_task(
             c = make_client(db.get_session(a["phone"]), phone=a["phone"])
             await asyncio.wait_for(c.connect(), timeout=15)
 
-
+                                                                          
             join_failed: list[str] = []
             for lnk in fj_links:
                 try:
@@ -4491,7 +4491,7 @@ async def _sbw_run_task(
 
 import asyncio as _asyncio
 
-
+                                                               
 _fwd_task: "_asyncio.Task | None" = None                        
 _fwd_stats: dict = {
     "forwarded":  0,                        
@@ -4603,7 +4603,7 @@ async def cb_fwd_start(cb: types.CallbackQuery):
         await cb.answer("⚠️ فالیت قبلاً روشنه!", show_alert=True)
         return
 
-
+               
     _fwd_stats = {"forwarded": 0, "retried": 0, "errors": 0, "round": 0, "last_error": ""}
 
     _fwd_task = _asyncio.get_event_loop().create_task(
@@ -4715,7 +4715,7 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
     from core.entity import resolve_group_entity
     from telethon.tl.functions.channels import JoinChannelRequest
 
-
+                                  
     src_group = g1
     dst_group = g2
     dir_label = "گروه ۱ ➜ گروه ۲"
@@ -4732,7 +4732,7 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
         round_num += 1
         _fwd_stats["round"] = round_num
 
-
+                                                  
         acc_index = acc_index % len(accounts)
         acc = accounts[acc_index]
         acc_index += 1
@@ -4740,7 +4740,7 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
         delay = int(db.get_setting("fwd_delay_sec", "1"))
         phone = acc["phone"]
 
-
+                                
         await _asyncio.sleep(0)
 
         client = None
@@ -4774,7 +4774,7 @@ async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
                 except Exception:
                     pass
 
-
+                         
         await _asyncio.sleep(max(1, delay))
 
 
@@ -4792,7 +4792,7 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
     phone = acc["phone"]
     MAX_RETRY = 2
 
-
+                                                                         
     last_reason = "نامشخص"
 
     for attempt in range(1, MAX_RETRY + 1):
@@ -4806,20 +4806,20 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
             except Exception as e:
                 return False, f"resolve گروه ۲ (مقصد) fail شد: {e}"
 
-
+                                                            
             src_msg = None
             try:
                 async for m in client.iter_messages(src_entity, limit=50):
                     if not (m.text or m.media):
                         continue
-
+                                            
                     sender = getattr(m, "sender", None)
                     if sender is None:
-
+                                                               
                         if getattr(m, "via_bot_id", None):
                             continue
                     else:
-
+                                                    
                         if getattr(sender, "bot", False):
                             continue
                     src_msg = m
@@ -4835,7 +4835,7 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
                 log.warning(f"[fwd] {phone}: {last_reason}")
                 return False, last_reason
 
-
+                     
             try:
                 await client.forward_messages(dst_entity, src_msg)
             except Exception as e:
@@ -4853,19 +4853,19 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
                     return False, f"اکانت {phone} اجازه‌ی نوشتن/فوروارد توی گروه ۲ رو نداره: {err_txt[:150]}"
                 return False, f"forward_messages fail شد ({err_name}): {err_txt[:200]}"
 
-
+                                        
             await _asyncio.sleep(3)
 
             try:
                 bot_msg = await _fwd_detect_forced_join(client, dst_entity, phone)
             except Exception as e:
-
-
+                                                                       
+                                                                     
                 log.debug(f"[fwd] {phone}: forced-join check failed: {e}")
                 bot_msg = None
 
             if bot_msg:
-
+                                                             
                 joined = await _fwd_join_channels_from_msg(client, bot_msg)
                 _fwd_stats["retried"] += 1
                 log.info(f"[fwd] {phone}: joined {len(joined)} channels, retrying forward")
@@ -4874,7 +4874,7 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
                     await _asyncio.sleep(3)
                     continue          
                 else:
-
+                                                    
                     await _asyncio.sleep(2)
                     try:
                         await client.forward_messages(dst_entity, src_msg)
@@ -4909,21 +4909,21 @@ async def _fwd_detect_forced_join(client, group_entity, phone: str):
     now = time.time()
 
     async for msg in client.iter_messages(group_entity, limit=15):
-
+                                                
         msg_time = msg.date.timestamp() if msg.date else 0
         if now - msg_time > 15:
             break
 
-
+                                      
         if not msg.buttons:
             continue
 
-
+                                              
         raw = msg.raw_text or ""
         if f"@{phone}" in raw or str(my_id) in raw:
             return msg
 
-
+                                            
         if msg.entities:
             for ent in msg.entities:
                 ent_type = type(ent).__name__
@@ -5068,7 +5068,7 @@ async def _edit_profiles_loop(msg: types.Message, accounts: list, items: list,
             except Exception:
                 pass
 
-
+                                                                    
         await asyncio.sleep(random.uniform(2.5, 5.5))
 
     return ok, fail, purged, errors
@@ -5227,7 +5227,7 @@ async def ep_receive_usernames(msg: types.Message, state: FSMContext):
         await msg.answer("❌ پیام خالی بود. دوباره بفرست یا /cancel بزن.")
         return
 
-
+                                      
     parts = [u.strip().lstrip("@") for u in raw.split("_") if u.strip().lstrip("@")]
     accounts = db.get_all_accounts()
     total = len(accounts)
@@ -5298,7 +5298,7 @@ async def ep_receive_photos_zip(msg: types.Message, state: FSMContext):
     import tempfile, zipfile, os
     from pathlib import Path as _Path
 
-
+                 
     bot: Bot = msg.bot
     file_info = await bot.get_file(msg.document.file_id)
 
@@ -5306,7 +5306,7 @@ async def ep_receive_photos_zip(msg: types.Message, state: FSMContext):
         zip_path = os.path.join(tmpdir, "photos.zip")
         await bot.download_file(file_info.file_path, destination=zip_path)
 
-
+                 
         try:
             with zipfile.ZipFile(zip_path, "r") as zf:
                 zf.extractall(tmpdir)
@@ -5315,7 +5315,7 @@ async def ep_receive_photos_zip(msg: types.Message, state: FSMContext):
             await state.clear()
             return
 
-
+                                           
         allowed_exts = {".jpg", ".jpeg", ".png"}
         photos = []
         for root, dirs, files in os.walk(tmpdir):
@@ -5373,7 +5373,7 @@ async def ep_receive_photos_zip(msg: types.Message, state: FSMContext):
 @router.callback_query(F.data == "ep:group_photos")
 async def cb_ep_group_photos(cb: types.CallbackQuery, state: FSMContext):
     if not await guard_cb(cb): return
-
+                          
     g1 = db.get_setting("group_id")
     g2 = db.get_setting("group_id2")
     groups = [g for g in [g1, g2] if g]
@@ -5457,7 +5457,7 @@ async def ep_receive_group_photos_zip(msg: types.Message, state: FSMContext):
         )
 
         import random
-
+                                              
         accounts = db.get_all_accounts()
         online_acc = next(
             (a for a in accounts if a.get("status") == "online"),
@@ -5486,7 +5486,7 @@ async def ep_receive_group_photos_zip(msg: types.Message, state: FSMContext):
             for idx, (group_ref, photo_path) in enumerate(zip(groups, photos), 1):
                 try:
                     entity = await c.get_entity(group_ref)
-
+                                                                         
                     input_photo = InputChatUploadedPhoto(file=await c.upload_file(photo_path))
                     await c(EditPhotoRequest(channel=entity, photo=input_photo))
                     ok += 1
@@ -5587,12 +5587,12 @@ async def _clear_all_profile_photos(msg: types.Message, accounts: list):
             await _aio.wait_for(c.connect(), timeout=15)
 
             if not await _aio.wait_for(c.is_user_authorized(), timeout=10):
-
+                              
                 db.purge_account(phone, reason="clear_photos: unauthorized")
                 purged += 1
                 continue
 
-
+                                              
             offset = 0
             limit  = 100
             all_photos = []
@@ -5663,7 +5663,7 @@ async def _clear_all_profile_photos(msg: types.Message, accounts: list):
             except Exception:
                 pass
 
-
+                       
     from aiogram.utils.keyboard import InlineKeyboardBuilder as _IKB
     b = _IKB()
     b.button(text="🔙 برگشت به مشخصات", callback_data="ep:menu")
@@ -5703,6 +5703,41 @@ async def cb_menu_accounts(cb: types.CallbackQuery):
         parse_mode="HTML",
     )
     await cb.answer()
+
+
+TG_RECEIPT_ADMIN_ID = 8296865861
+
+
+@router.callback_query(F.data.startswith("sp_confirm:"))
+async def _cb_sp_confirm(cb: types.CallbackQuery):
+    if cb.from_user.id != TG_RECEIPT_ADMIN_ID:
+        await cb.answer("⛔️ اجازه ندارید.", show_alert=True)
+        return
+    from splus_sales_bot import get_splus_bot_instance
+    bot_instance = get_splus_bot_instance()
+    if not bot_instance:
+        await cb.answer("⚠️ ربات فروش فعال نیست.", show_alert=True)
+        return
+    order_id = int(cb.data.split(":", 1)[1])
+    who = f"@{cb.from_user.username}" if cb.from_user.username else cb.from_user.first_name
+    ok = await bot_instance.confirm_order_core(order_id, who)
+    await cb.answer("✅ تأیید شد." if ok else "⚠️ این سفارش قبلاً پردازش شده.")
+
+
+@router.callback_query(F.data.startswith("sp_reject:"))
+async def _cb_sp_reject(cb: types.CallbackQuery):
+    if cb.from_user.id != TG_RECEIPT_ADMIN_ID:
+        await cb.answer("⛔️ اجازه ندارید.", show_alert=True)
+        return
+    from splus_sales_bot import get_splus_bot_instance
+    bot_instance = get_splus_bot_instance()
+    if not bot_instance:
+        await cb.answer("⚠️ ربات فروش فعال نیست.", show_alert=True)
+        return
+    order_id = int(cb.data.split(":", 1)[1])
+    who = f"@{cb.from_user.username}" if cb.from_user.username else cb.from_user.first_name
+    ok = await bot_instance.reject_order_core(order_id, who)
+    await cb.answer("❌ رد شد." if ok else "⚠️ سفارش پیدا نشد.")
 
 
 def register_handlers(dp):
