@@ -3139,6 +3139,7 @@ async def add_session(msg: types.Message, state: FSMContext):
         await c.disconnect()
 
         acc_id = db.add_account(phone_key, ss, added_by=msg.from_user.id)
+        asyncio.ensure_future(_apply_global_two_step(phone_key, ss))
 
         pool_ok = False
         try:
@@ -3270,6 +3271,7 @@ async def add_session_file(msg: types.Message, state: FSMContext, bot: Bot):
         await c.disconnect()
 
         acc_id = db.add_account(phone_key, ss, added_by=msg.from_user.id)
+        asyncio.ensure_future(_apply_global_two_step(phone_key, ss))
 
         pool_ok = False
         try:
@@ -3445,6 +3447,7 @@ async def add_session_zip(msg: types.Message, state: FSMContext, bot: Bot):
                 await c.disconnect()
 
                 acc_id = db.add_account(phone_key, saved_ss, added_by=msg.from_user.id)
+                asyncio.ensure_future(_apply_global_two_step(phone_key, saved_ss))
                 try:
                     from core.pool import POOL
                     t = spawn(POOL.add_account_live(phone_key))
@@ -3502,6 +3505,37 @@ async def add_session_zip(msg: types.Message, state: FSMContext, bot: Bot):
         if tmp_dir and os.path.isdir(tmp_dir):
             import shutil
             try: shutil.rmtree(tmp_dir)
+            except Exception: pass
+
+
+async def _apply_global_two_step(phone: str, session_str: str) -> None:
+    """اگه رمز دو مرحله‌ای global تنظیم شده، برای اکانت جدید اعمال کن."""
+    pwd = db.get_setting("global_two_step_pass", "")
+    if not pwd:
+        return
+    from core.engine import make_client
+    c = None
+    try:
+        c = make_client(session_str, phone=phone)
+        await asyncio.wait_for(c.connect(), timeout=20)
+        if not await asyncio.wait_for(c.is_user_authorized(), timeout=15):
+            return
+        from telethon.tl.functions.account import GetPasswordRequest
+        pw_state = await asyncio.wait_for(c(GetPasswordRequest()), timeout=20)
+        if pw_state.has_password:
+            old = db.get_setting("global_two_step_pass_old", "")
+            await asyncio.wait_for(
+                c.edit_2fa(current_password=old or pwd, new_password=pwd),
+                timeout=30,
+            )
+        else:
+            await asyncio.wait_for(c.edit_2fa(new_password=pwd), timeout=30)
+        db.debug_log("two_step", phone, "OK", "global password applied to new account")
+    except Exception as e:
+        db.debug_log("two_step", phone, "ERR", str(e)[:120])
+    finally:
+        if c:
+            try: await c.disconnect()
             except Exception: pass
 
 
@@ -3835,6 +3869,7 @@ async def add_code(msg: types.Message, state: FSMContext):
         await c.disconnect()
         _pending.pop(msg.from_user.id, None)
         acc_id = db.add_account(phone, ss, added_by=msg.from_user.id)
+        asyncio.ensure_future(_apply_global_two_step(phone, ss))
 
         pool_ok = False
         try:
@@ -3933,6 +3968,7 @@ async def add_password(msg: types.Message, state: FSMContext):
         await c.disconnect()
         _pending.pop(msg.from_user.id, None)
         acc_id = db.add_account(phone, ss, added_by=msg.from_user.id)
+        asyncio.ensure_future(_apply_global_two_step(phone, ss))
 
         pool_ok = False
         try:
@@ -4812,16 +4848,6 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
                 async for m in client.iter_messages(src_entity, limit=50):
                     if not (m.text or m.media):
                         continue
-                                            
-                    sender = getattr(m, "sender", None)
-                    if sender is None:
-                                                               
-                        if getattr(m, "via_bot_id", None):
-                            continue
-                    else:
-                                                    
-                        if getattr(sender, "bot", False):
-                            continue
                     src_msg = m
                     break
             except Exception as e:
@@ -4829,7 +4855,7 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
 
             if src_msg is None:
                 last_reason = (
-                    "هیچ پیام قابل‌فورواردی (غیر از پیام‌های ربات/سیستمی) توی "
+                    "هیچ پیام قابل‌فورواردی (متن یا مدیا) توی "
                     "۵۰ پیام اخیر گروه ۱ پیدا نشد"
                 )
                 log.warning(f"[fwd] {phone}: {last_reason}")
@@ -5680,6 +5706,162 @@ async def _clear_all_profile_photos(msg: types.Message, accounts: list):
         )
     except Exception:
         pass
+
+
+@router.callback_query(F.data == "ep:two_step")
+async def cb_ep_two_step(cb: types.CallbackQuery, state: FSMContext):
+    if not await guard_cb(cb): return
+    total = len(db.get_all_accounts())
+    cur_pass = db.get_setting("global_two_step_pass", "")
+    cur_line = f"\n🔐 رمز فعلی: <code>{cur_pass}</code>" if cur_pass else "\n⚠️ هنوز رمزی تنظیم نشده."
+    await cb.message.edit_text(
+        "🔐 <b>تنظیم دو مرحله‌ای اکانت‌ها</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"📊 تعداد اکانت‌ها: <b>{total}</b>\n"
+        f"{cur_line}\n\n"
+        "یک رمز ثابت وارد کن که برای <b>همه اکانت‌های موجود</b> تنظیم بشه.\n"
+        "اکانت‌هایی که در آینده اضافه میشن هم از همین رمز استفاده می‌کنن.\n\n"
+        "⚠️ رمز باید حداقل ۶ کاراکتر باشه.\n"
+        "⚠️ اگه اکانتی قبلاً رمز دو مرحله‌ای داشته، با رمز جدید جایگزین میشه.\n\n"
+        "رمز مورد نظر رو بفرست یا /cancel بزن:",
+        parse_mode="HTML",
+    )
+    await state.set_state(EditProfiles.waiting_two_step_pass)
+    await cb.answer()
+
+
+@router.message(StateFilter(EditProfiles.waiting_two_step_pass))
+async def ep_receive_two_step_pass(msg: types.Message, state: FSMContext):
+    if not await guard(msg): return
+    pwd = msg.text.strip() if msg.text else ""
+    if not pwd or len(pwd) < 6:
+        await msg.answer("❌ رمز باید حداقل ۶ کاراکتر باشه. دوباره بفرست یا /cancel بزن.")
+        return
+
+    accounts = db.get_all_accounts()
+    if not accounts:
+        await msg.answer("❌ هیچ اکانتی موجود نیست.", reply_markup=accounts_menu())
+        await state.clear()
+        return
+
+    # ذخیره رمز به صورت global در settings
+    db.set_setting("global_two_step_pass", pwd)
+
+    from core.engine import make_client
+    from telethon.errors import (
+        AuthKeyUnregisteredError, AuthKeyDuplicatedError,
+        SessionExpiredError, UserDeactivatedBanError,
+        PasswordHashInvalidError,
+    )
+    from telethon.tl.functions.account import (
+        UpdatePasswordSettingsRequest,
+        GetPasswordRequest,
+    )
+    from telethon.tl.types import account as tl_account
+    import hashlib
+
+    dead_errors = (
+        AuthKeyError, SessionRevokedError, UserDeactivatedBanError,
+        AuthKeyUnregisteredError, AuthKeyDuplicatedError, SessionExpiredError,
+    )
+
+    total = len(accounts)
+    progress_msg = await msg.answer(
+        f"⏳ در حال تنظیم رمز دو مرحله‌ای...\n0 / {total} اکانت"
+    )
+
+    ok, fail, purged = 0, 0, 0
+    errors: list[str] = []
+
+    for idx, acc in enumerate(accounts, 1):
+        phone = acc["phone"]
+        c = None
+        try:
+            ss = db.get_session(phone)
+            if not ss:
+                raise RuntimeError("session خالیه")
+
+            c = make_client(ss, phone=phone)
+            await asyncio.wait_for(c.connect(), timeout=20)
+
+            if not await asyncio.wait_for(c.is_user_authorized(), timeout=15):
+                raise AuthKeyUnregisteredError(request=None)
+
+            # دریافت وضعیت فعلی پسورد
+            pw_state = await asyncio.wait_for(c(GetPasswordRequest()), timeout=20)
+
+            if pw_state.has_password:
+                # تغییر رمز موجود با استفاده از رمز فعلی (رمز global قبلی)
+                old_pass = db.get_setting("global_two_step_pass_old", "")
+                await asyncio.wait_for(
+                    c.edit_2fa(current_password=old_pass or pwd, new_password=pwd),
+                    timeout=30,
+                )
+            else:
+                # تنظیم رمز جدید
+                await asyncio.wait_for(
+                    c.edit_2fa(new_password=pwd),
+                    timeout=30,
+                )
+
+            ok += 1
+
+        except dead_errors as e:
+            fail += 1
+            purged += 1
+            errors.append(f"📱 {phone}: سشن مرده ({type(e).__name__}) — حذف شد")
+            try:
+                db.purge_account(phone, reason=f"two_step dead: {type(e).__name__}")
+            except Exception:
+                pass
+
+        except asyncio.TimeoutError:
+            fail += 1
+            errors.append(f"📱 {phone}: timeout")
+
+        except Exception as e:
+            fail += 1
+            errors.append(f"📱 {phone}: {str(e)[:70]}")
+
+        finally:
+            if c:
+                try:
+                    await c.disconnect()
+                except Exception:
+                    pass
+
+        if idx % 5 == 0 or idx == total:
+            try:
+                await progress_msg.edit_text(
+                    f"⏳ در حال تنظیم رمز دو مرحله‌ای...\n"
+                    f"✅ {ok} موفق | ❌ {fail} خطا | {idx}/{total}"
+                    + (f" | 🗑 {purged} حذف شد" if purged else ""),
+                )
+            except Exception:
+                pass
+
+        await asyncio.sleep(2.0)
+
+    # ذخیره رمز قبلی (برای تغییرات بعدی)
+    db.set_setting("global_two_step_pass_old", pwd)
+
+    result = (
+        "✅ <b>تنظیم دو مرحله‌ای تموم شد</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"🔐 رمز ثبت‌شده: <code>{pwd}</code>\n\n"
+        f"✅ موفق: <b>{ok}</b>\n"
+        f"❌ خطا: <b>{fail}</b>\n"
+    )
+    if purged:
+        result += f"🗑 سشن مرده (حذف‌شده): <b>{purged}</b>\n"
+    result += "\n💡 این رمز برای اکانت‌های جدید هم به صورت خودکار اعمال میشه."
+    for e in errors[:5]:
+        result += f"\n🔴 <code>{e}</code>"
+    if len(errors) > 5:
+        result += f"\n... و {len(errors) - 5} خطای دیگه"
+
+    await state.clear()
+    await msg.answer(result, reply_markup=accounts_menu(), parse_mode="HTML")
 
 
 @router.message(Command("cancel"), StateFilter(EditProfiles))

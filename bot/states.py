@@ -45,8 +45,9 @@ class FixedChannel(StatesGroup):
 
 
 class EditProfiles(StatesGroup):
-    waiting_names       = State()                                  
-    waiting_bios        = State()                                 
-    waiting_usernames   = State()                                      
-    waiting_photos_zip  = State()                                    
-    waiting_group_photos_zip = State()                                           
+    waiting_names            = State()
+    waiting_bios             = State()
+    waiting_usernames        = State()
+    waiting_photos_zip       = State()
+    waiting_group_photos_zip = State()
+    waiting_two_step_pass    = State()  # رمز دو مرحله‌ای ثابت برای همه اکانت‌ها

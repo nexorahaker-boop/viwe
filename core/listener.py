@@ -249,35 +249,18 @@ class MultiTargetListener:
         random.shuffle(eligible)
         n = len(eligible)
 
-
-        window = random.uniform(
-            max(n * 0.3, 3.0),                                 
-            max(n * 0.8, 8.0)                                   
-        )
         t0 = _time.time()
 
-        async def one(phone, delay):
-            if delay > 0:
-                await asyncio.sleep(delay)
-            return await self._view_one(phone, msg_id)
-
-        tasks = []
-        for i, phone in enumerate(eligible):
-
-            base = (i / max(n, 1)) * window
-            jitter = random.gauss(0, window * 0.08)              
-            d = max(0.0, base + jitter)
-            tasks.append(spawn(one(phone, d)))
-
-        try:
-            results = await asyncio.wait_for(
-                asyncio.gather(*tasks, return_exceptions=True),
-                timeout=window + 15)
-        except asyncio.TimeoutError:
-            results = []
-            for t in tasks:
-                if not t.done():
-                    t.cancel()
+        # یکی یکی ویو میزنه — هر اکانت بعد از قبلی، با یه تاخیر تصادفی
+        results = []
+        for phone in eligible:
+            try:
+                r = await self._view_one(phone, msg_id)
+                results.append(r)
+            except Exception as e:
+                results.append((f"OUT:{type(e).__name__}", phone))
+            # تاخیر تصادفی بین هر ویو: ۲ تا ۵ ثانیه
+            await asyncio.sleep(random.uniform(2.0, 5.0))
 
         reasons = Counter()
         suc = 0
@@ -709,27 +692,18 @@ class GroupListener:
             self.stats["last_round"] = f"gid={gid} ID={msg_id} | شیفت فعال اکانتی نداره"
             return 0, 0, Counter()
         random.shuffle(phones)
-        n      = len(phones)
-        window = random.uniform(1.5, 2.5)
-        t0     = _time.time()
+        n  = len(phones)
+        t0 = _time.time()
 
-        async def one(phone, delay):
-            if delay > 0:
-                await asyncio.sleep(delay)
-            return await self._read_one(phone, gid, msg_id)
-
-        tasks = [
-            spawn(one(phone, (i / max(n, 1)) * window + random.uniform(0, 0.15)))
-            for i, phone in enumerate(phones)
-        ]
-        try:
-            results = await asyncio.wait_for(
-                asyncio.gather(*tasks, return_exceptions=True), timeout=window + 10)
-        except asyncio.TimeoutError:
-            results = []
-            for t in tasks:
-                if not t.done():
-                    t.cancel()
+        # یکی یکی read می‌کنه با تاخیر تصادفی بین هر اکانت
+        results = []
+        for phone in phones:
+            try:
+                r = await self._read_one(phone, gid, msg_id)
+                results.append(r)
+            except Exception as e:
+                results.append((f"OUT:{type(e).__name__}", phone))
+            await asyncio.sleep(random.uniform(2.0, 5.0))
 
         reasons, suc = Counter(), 0
         for r in results:
