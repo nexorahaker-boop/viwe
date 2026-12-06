@@ -5623,6 +5623,17 @@ async def _bfwd_one_account(client, acc, src_group, dests: list[str]) -> tuple[b
                     log.warning(f"[bfwd] {phone}: {last_err}")
                     break
 
+                # اکانت عضوعه ولی اجازه‌ی نوشتن/پست کردن نداره — این ربطی به
+                # جوین اجباری نداره (کانالیه که فقط ادمین پست می‌زنه، یا
+                # تنظیمات «فقط ادمین پیام بفرسته» فعاله)، پس مستقیم fail
+                # می‌کنیم و وقت رو صرف retry جوین اجباری نمی‌کنیم.
+                if ("ChatWriteForbidden" in err_name
+                        or "CHAT_WRITE_FORBIDDEN" in err_txt.upper()
+                        or "not an admin" in err_txt.lower()):
+                    last_err = f"{dest_ref}: اجازه‌ی نوشتن/پست توی این گروه رو نداره (فقط ادمین‌ها می‌تونن پست بزنن)"
+                    log.warning(f"[bfwd] {phone}: {last_err}")
+                    break
+
                 # جوین اجباری
                 if attempt == 1:
                     await _asyncio.sleep(3)
