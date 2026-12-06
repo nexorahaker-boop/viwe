@@ -184,7 +184,7 @@ def cycle():
                 dead += 1
                 _fail[port] = 0
 
-    # ═══ ساخت جدید اگه کم داریم ═══
+
     now = time.time()
     if len(alive) < MIN_ALIVE and now - _last_new >= NEW_COOLDOWN:
         _last_new = now
@@ -207,10 +207,10 @@ def cycle():
         "port_to_ip": {str(a["port"]): a["ip"] for a in alive},
     }, indent=2))
 
-    # redist هر 2 دقیقه یا اگه تعداد عوض شد
+
     old = getattr(cycle, "_last", -1)
     if len(alive) != old or dead > 0 or now - _last_redist > 120:
-        # redist()  # disabled
+
         cycle._last = len(alive)
 
     return len(ips), len(alive), dead

@@ -44,7 +44,7 @@ async def main():
 
     results = await asyncio.gather(*tasks)
 
-    # گروه‌بندی بر اساس IP
+
     ip_to_ports = {}
     for port, ip in results:
         if ip:
@@ -58,7 +58,7 @@ async def main():
         print(f"   {ip}: {len(ports)} پورت")
     print("═" * 50)
 
-    # ذخیره در فایل
+
     data = {
         "ips": list(ip_to_ports.keys()),
         "ip_to_ports": ip_to_ports,

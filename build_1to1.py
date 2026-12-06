@@ -16,7 +16,7 @@ MAP = Path("/root/tg_master_bot/proxies/account_proxy.json")
 STATE = Path("/root/tg_master_bot/proxies/healthy_ports.json")
 LOG = Path("/root/tg_master_bot/logs/build_1to1.log")
 
-# ═══ ۳۰ endpoint ═══
+
 ENDPOINTS = []
 for base in ["162.159.192", "162.159.193", "188.114.96", "188.114.97", "188.114.98", "188.114.99"]:
     for i in range(1, 6):
@@ -62,14 +62,14 @@ def create_one(idx, port):
     d.mkdir(parents=True, exist_ok=True)
 
     try:
-        # register
+
         r = subprocess.run(["wgcf", "register", "--accept-tos"],
                            cwd=d, capture_output=True, timeout=20)
         if r.returncode != 0:
             shutil.rmtree(d, ignore_errors=True)
             return None
 
-        # generate
+
         r = subprocess.run(["wgcf", "generate"], cwd=d,
                            capture_output=True, timeout=20)
         if r.returncode != 0:
@@ -81,7 +81,7 @@ def create_one(idx, port):
             shutil.rmtree(d, ignore_errors=True)
             return None
 
-        # endpoint متفاوت
+
         ep = ENDPOINTS[idx % len(ENDPOINTS)]
         txt = profile.read_text()
         txt = re.sub(r'^Endpoint = .*$', f'Endpoint = {ep}', txt, flags=re.MULTILINE)
@@ -92,7 +92,7 @@ def create_one(idx, port):
         (d / "wireproxy.conf").write_text(
             f"WGConfig = {profile}\n\n[Socks5]\nBindAddress = 127.0.0.1:{port}\n")
 
-        # run
+
         lf = open(d / "wireproxy.log", "w")
         p = subprocess.Popen(["wireproxy", "--config", "wireproxy.conf"],
                              cwd=d, stdout=lf, stderr=subprocess.STDOUT)
@@ -115,7 +115,7 @@ def main():
     log(f"🚀 ساخت {n} instance (1 per account)")
     log(f"═" * 60)
 
-    alive = []  # [{port, ip}]
+    alive = []                
 
     for i, acc in enumerate(accounts):
         port = 40001 + i
@@ -128,16 +128,16 @@ def main():
         else:
             log(f"     ❌ fail")
 
-        # ذخیره پیشرفت هر 5 تا
+
         if (i + 1) % 5 == 0:
             log(f"  📊 پیشرفت: {len(alive)}/{i+1}")
 
-        # صبر بین create
+
         time.sleep(3)
 
     log(f"\n✅ ساخته شد: {len(alive)}/{n}")
 
-    # ═══ ذخیره state ═══
+
     ips = {}
     for a in alive:
         ips.setdefault(a["ip"], []).append(a["port"])
@@ -150,9 +150,9 @@ def main():
         "port_to_ip": {str(a["port"]): a["ip"] for a in alive},
     }, indent=2))
 
-    # ═══ mapping 1:1 ═══
+
     if len(alive) >= n:
-        # هر اکانت به instance مخصوص خودش
+
         mapping = {}
         for i, acc in enumerate(accounts):
             a = alive[i]
@@ -165,7 +165,7 @@ def main():
             }
         log(f"✅ 1:1 mapping: {len(mapping)} اکانت")
     else:
-        # اگه کم بود، round-robin
+
         proxies = [{"source": "warp", "proxy_type": "socks5",
                     "addr": "127.0.0.1", "port": a["port"], "ip": a["ip"]}
                    for a in alive]
@@ -175,7 +175,7 @@ def main():
 
     MAP.write_text(json.dumps(mapping, indent=2))
 
-    # ═══ آمار ═══
+
     log(f"\n{'═'*60}")
     log(f"  🌐 IP یگانه: {len(ips)}")
     log(f"  🔌 alive: {len(alive)}")

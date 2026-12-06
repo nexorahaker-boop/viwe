@@ -12,7 +12,7 @@ from supabase import create_client, Client
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import Config
 
-# ── Supabase client (singleton) ───────────────────────────────
+
 _supabase: Client | None = None
 
 def _get_client() -> Client:
@@ -22,7 +22,6 @@ def _get_client() -> Client:
     return _supabase
 
 
-# ── رمزنگاری session ──────────────────────────────────────────
 def _get_fernet() -> Fernet:
     kb = hashlib.sha256(Config.ENCRYPTION_KEY.encode()).digest()
     return Fernet(base64.urlsafe_b64encode(kb))
@@ -36,7 +35,6 @@ def decrypt(t: str) -> str:
     return FERNET.decrypt(t.encode()).decode()
 
 
-# ── init_db ───────────────────────────────────────────────────
 def init_db():
     """
     در Supabase جداول از قبل با supabase_schema.sql ساخته شدن.
@@ -51,7 +49,7 @@ def init_db():
         "auto_view_enabled": "1",
     }
     for key, value in defaults.items():
-        # upsert با on_conflict=ignore
+
         sb.table("settings").upsert(
             {"key": key, "value": value},
             ignore_duplicates=True
@@ -59,7 +57,6 @@ def init_db():
     print("✅ Supabase آماده شد")
 
 
-# ── Settings helpers ──────────────────────────────────────────
 def get_setting(key: str, default=None):
     sb = _get_client()
     res = sb.table("settings").select("value").eq("key", key).limit(1).execute()
@@ -79,11 +76,10 @@ def get_all_settings() -> dict:
     return {r["key"]: r["value"] for r in res.data}
 
 
-# ── Account helpers ───────────────────────────────────────────
 def add_account(phone: str, ss: str, pp: int | None = None) -> int:
     sb = _get_client()
 
-    # تعداد کل اکانت‌ها برای تعیین شیفت
+
     count_res = sb.table("accounts").select("id", count="exact").execute()
     count = count_res.count or 0
 
@@ -124,7 +120,7 @@ def update_account_status(phone: str, status: str, error: str | None = None, unt
     sb = _get_client()
     payload: dict = {"status": status, "last_error": error}
     if until is not None:
-        # until می‌تونه string یا datetime باشه
+
         payload["flood_until"] = until if isinstance(until, str) else until.isoformat()
     sb.table("accounts").update(payload).eq("phone", phone).execute()
 
@@ -158,7 +154,6 @@ def count_by_status() -> dict:
     return counts
 
 
-# ── Debug log ─────────────────────────────────────────────────
 def debug_log(module: str, step: str, status: str, message: str = ""):
     print(f"[{status}] {module}.{step}: {message}", flush=True)
     try:

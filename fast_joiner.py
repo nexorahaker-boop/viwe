@@ -20,8 +20,8 @@ from telethon.errors import (
 )
 
 TARGET_USERNAME = "tabligeazade"
-CONCURRENCY = 5        # ۵ اکانت همزمان
-DELAY_BETWEEN = 3      # ۳ ثانیه بین هر join
+CONCURRENCY = 5                        
+DELAY_BETWEEN = 3                           
 
 STATE_FILE = Path("/root/tg_master_bot/proxies/join_state.json")
 LOG_FILE = Path("/root/tg_master_bot/logs/fast_joiner.log")
@@ -67,7 +67,7 @@ async def try_join(phone):
             await c.disconnect()
             return phone, "NOT_AUTH"
 
-        # چک قبلی
+
         try:
             await asyncio.wait_for(
                 c.get_entity(TARGET_USERNAME), timeout=10)
@@ -76,7 +76,7 @@ async def try_join(phone):
         except Exception:
             pass
 
-        # Join
+
         try:
             await asyncio.wait_for(
                 c(functions.channels.JoinChannelRequest(channel=TARGET_USERNAME)),
@@ -127,7 +127,7 @@ async def main():
     joined_set = set(state.get("joined", []))
     failed_map = state.get("failed", {})
 
-    # فیلتر: dead skip، joined skip، 3+ fail skip
+
     todo = []
     for acc in accounts:
         phone = acc["phone"]
@@ -147,7 +147,7 @@ async def main():
         log("🎉 همه join شده‌ن!")
         return
 
-    # ═══ اجرای موازی با semaphore ═══
+
     sem = asyncio.Semaphore(CONCURRENCY)
     results = Counter()
 
@@ -173,7 +173,7 @@ async def main():
             save_state(state)
             await asyncio.sleep(DELAY_BETWEEN)
 
-    # اجرا
+
     tasks = [asyncio.create_task(one(p, i+1)) for i, p in enumerate(todo)]
     await asyncio.gather(*tasks, return_exceptions=True)
 

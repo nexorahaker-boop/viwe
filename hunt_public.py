@@ -78,7 +78,7 @@ async def main():
     log("🌐 Public Hunt")
     log("═" * 60)
 
-    # جمع‌آوری
+
     log("📥 جمع‌آوری از منابع...")
     all_proxies = set()
 
@@ -97,7 +97,7 @@ async def main():
         log("❌ هیچ proxy خامی نیست")
         return
 
-    # محدود به 5000
+
     to_test = list(all_proxies)[:5000]
     log(f"⏳ تست {len(to_test)} با 500 parallel...")
 
@@ -107,7 +107,7 @@ async def main():
     total = len(to_test)
 
     async with aiohttp.ClientSession() as session:
-        # ═══ ساخت Task (نه coroutine) ═══
+
         tasks = []
         for pt, p in to_test:
             t = asyncio.create_task(test_one(session, pt, p, sem, results, counter, total))
@@ -122,14 +122,14 @@ async def main():
         await asyncio.gather(*tasks, return_exceptions=True)
         prog.cancel()
 
-    # گروه‌بندی بر اساس IP یگانه
+
     by_ip = {}
     for r in results:
         by_ip.setdefault(r["exit_ip"], []).append(r)
 
     log(f"✅ سالم: {len(results)} | IP یگانه: {len(by_ip)}")
 
-    # فقط یه proxy از هر IP
+
     unique = [items[0] for items in by_ip.values()]
 
     PUBLIC_STATE.write_text(json.dumps({
@@ -140,7 +140,7 @@ async def main():
 
     log(f"💾 ذخیره: {len(unique)} proxy یگانه در {PUBLIC_STATE}")
 
-    # نمونه
+
     log("\n📋 نمونه ۱۰ proxy:")
     for u in unique[:10]:
         log(f"  {u['type']}://{u['proxy']} → {u['exit_ip']}")

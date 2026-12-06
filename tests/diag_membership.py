@@ -26,16 +26,16 @@ async def check_one(phone, target):
 
         me = await c.get_me()
 
-        # چک عضویت
+
         try:
             ent = await asyncio.wait_for(c.get_entity(target), timeout=10)
         except Exception as e:
             await c.disconnect()
             return phone, "ENT_FAIL", f"{type(e).__name__}: {str(e)[:50]}"
 
-        # چک participation
+
         try:
-            # GetParticipant
+
             full = await asyncio.wait_for(c(functions.channels.GetParticipantRequest(
                 channel=ent, participant=me)), timeout=10)
             role = type(full.participant).__name__
@@ -70,7 +70,7 @@ async def main():
 
     print(f"\n⏳ در حال چک {len(accounts)} اکانت (ممکنه چند دقیقه طول بکشه)...")
 
-    # موازی ۱۰ تا
+
     sem = asyncio.Semaphore(10)
     results = []
 
@@ -82,7 +82,7 @@ async def main():
 
     await asyncio.gather(*[one(a) for a in accounts], return_exceptions=True)
 
-    # شمارش
+
     from collections import Counter
     status_counts = Counter(r[1] for r in results)
 
@@ -101,7 +101,7 @@ async def main():
         }.get(status, "❔")
         print(f"  {emoji} {status}: {count}")
 
-    # نمونه‌های هر دسته
+
     print("\n" + "═" * 70)
     print("🔍 نمونه ۳ اکانت از هر دسته:")
     print("═" * 70)

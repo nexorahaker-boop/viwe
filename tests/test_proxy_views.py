@@ -21,7 +21,7 @@ async def view_with_proxy(phone, proxy, target, msg_id):
         return phone, None, "NO_SESSION"
 
     c = make_client(ss)
-    # اعمال پروکسی
+
     if proxy["type"] == "socks5":
         c.set_proxy({
             "proxy_type": "socks5",
@@ -29,7 +29,7 @@ async def view_with_proxy(phone, proxy, target, msg_id):
             "port": int(proxy["proxy"].split(":")[1]),
             "rdns": True,
         })
-    else:  # http
+    else:        
         c.set_proxy({
             "proxy_type": "http",
             "addr": proxy["proxy"].split(":")[0],
@@ -42,7 +42,7 @@ async def view_with_proxy(phone, proxy, target, msg_id):
             await c.disconnect()
             return phone, proxy.get("exit_ip"), "NOT_AUTH"
 
-        # view
+
         r = await asyncio.wait_for(
             c(functions.messages.GetMessagesViewsRequest(
                 peer=target, id=[msg_id], increment=True)),
@@ -91,7 +91,7 @@ async def main():
     print("  🔬 تست: مقایسه ۱۰ اکانت با پروکسی vs بدون پروکسی")
     print("═" * 70)
 
-    # بارگذاری farm
+
     farm_file = Path("/root/tg_master_bot/proxies/free_proxy_farm.json")
     if not farm_file.exists():
         print("❌ farm file نیست")
@@ -107,7 +107,7 @@ async def main():
 
     target = Config.TARGET_CHANNEL_USERNAME or Config.TARGET_CHANNEL_ID
 
-    # دریافت آخرین پیام
+
     admin_ss = db.get_session(accounts[0]["phone"])
     c = make_client(admin_ss)
     await c.connect()
@@ -120,13 +120,13 @@ async def main():
     print(f"\n📩 پیام: ID={msg_id} | views قبل: {before}")
     await c.disconnect()
 
-    # ═══ گروه ۱: ۱۰ اکانت با پروکسی ═══
+
     print(f"\n{'━'*70}")
     print(f"  🅰️ گروه ۱: ۱۰ اکانت با پروکسی (۱۰ IP متفاوت)")
     print(f"{'━'*70}")
 
     sample_with = accounts[:10]
-    # تخصیص پروکسی متفاوت به هر کدوم
+
     tasks = []
     for i, acc in enumerate(sample_with):
         if i < len(proxies):
@@ -142,7 +142,7 @@ async def main():
 
     await asyncio.sleep(5)
 
-    # views بعد
+
     c = make_client(admin_ss)
     await c.connect()
     ch = await c.get_entity(target)
@@ -152,7 +152,7 @@ async def main():
     print(f"\n📊 views بعد از گروه ۱: {after1}")
     print(f"📈 اضافه شد: {int(after1) - int(before) if str(before).isdigit() else '?'}")
 
-    # ═══ گروه ۲: ۱۰ اکانت بدون پروکسی (IP سرور) ═══
+
     print(f"\n{'━'*70}")
     print(f"  🅱️ گروه ۲: ۱۰ اکانت بدون پروکسی (همه از IP سرور)")
     print(f"{'━'*70}")
@@ -177,7 +177,7 @@ async def main():
 
     await c.disconnect()
 
-    # ═══ نتیجه ═══
+
     print(f"\n{'═'*70}")
     print(f"  🎯 نتیجه نهایی")
     print(f"{'═'*70}")

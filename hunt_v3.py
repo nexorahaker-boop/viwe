@@ -16,12 +16,12 @@ WARP_STATE = Path("/root/tg_master_bot/proxies/healthy_ports.json")
 PUBLIC_STATE = Path("/root/tg_master_bot/proxies/public_proxies.json")
 LOG_FILE = Path("/root/tg_master_bot/logs/hunt.log")
 
-# ═══ اهداف ═══
+
 TARGET_WARP = 4
 TARGET_PUBLIC = 100
-DURATION_MIN = 60   # حداکثر یک ساعت تلاش
+DURATION_MIN = 60                        
 
-# ═══ WARP endpoints ═══
+
 WARP_ENDPOINTS = []
 for base in ["162.159.192", "162.159.193", "188.114.96", "188.114.97", "188.114.98", "188.114.99"]:
     for i in range(1, 6):
@@ -32,7 +32,7 @@ WARP_ENDPOINTS += [
     "162.159.204.1:894",
 ]
 
-# ═══ Public sources ═══
+
 PUBLIC_SOURCES = [
     ("https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=socks5&timeout=3000&format=text&proxy_format=ipport", "socks5"),
     ("https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&timeout=3000&format=text&proxy_format=ipport", "http"),
@@ -61,9 +61,6 @@ def log(msg):
         pass
 
 
-# ═══════════════════════════════════════════════════
-#  WARP Hunting
-# ═══════════════════════════════════════════════════
 def get_port(c):
     for line in c.read_text().splitlines():
         if "BindAddress" in line:
@@ -155,10 +152,10 @@ def hunt_warp():
     log(f"🔨 WARP Hunt — هدف {TARGET_WARP} IP")
     log("=" * 60)
 
-    warp_ips = {}   # ip → port
+    warp_ips = {}              
     try_num = 0
     start = time.time()
-    deadline = start + 30 * 60  # 30 دقیقه
+    deadline = start + 30 * 60            
 
     while len(warp_ips) < TARGET_WARP and time.time() < deadline:
         try_num += 1
@@ -190,7 +187,7 @@ def hunt_warp():
             log(f"  ⏳ صبر {wait:.0f}s...")
             time.sleep(wait)
 
-    # ذخیره
+
     p2i = {}
     for ip, port in warp_ips.items():
         p2i[str(port)] = ip
@@ -208,9 +205,6 @@ def hunt_warp():
     return warp_ips
 
 
-# ═══════════════════════════════════════════════════
-#  Public Proxy Hunting
-# ═══════════════════════════════════════════════════
 async def fetch_source(session, url, ptype):
     try:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=20)) as r:
@@ -269,7 +263,7 @@ async def hunt_public():
     if not all_proxies:
         return {}
 
-    # تست همه با concurrency 500
+
     log(f"  ⏳ تست {len(all_proxies)} (500 parallel)...")
     sem = asyncio.Semaphore(500)
     healthy = []
@@ -291,14 +285,14 @@ async def hunt_public():
         await asyncio.gather(*tasks, return_exceptions=True)
         prog.cancel()
 
-    # گروه‌بندی بر اساس IP خروجی
+
     by_ip = {}
     for h in healthy:
         by_ip.setdefault(h["exit_ip"], []).append(h)
 
     log(f"  ✅ سالم: {len(healthy)} | IP یگانه: {len(by_ip)}")
 
-    # ذخیره (فقط IP یگانه)
+
     unique = []
     for ip, items in by_ip.items():
         unique.append(items[0])
@@ -314,26 +308,23 @@ async def hunt_public():
     return unique
 
 
-# ═══════════════════════════════════════════════════
-#  Main
-# ═══════════════════════════════════════════════════
 def main():
     log("=" * 60)
     log("🎯 HUNT V3 — جامع")
     log(f"   WARP: {TARGET_WARP} | Public: {TARGET_PUBLIC}")
     log("=" * 60)
 
-    # فاز ۱: WARP
+
     warp = hunt_warp()
 
-    # فاز ۲: Public
+
     try:
         public = asyncio.run(hunt_public())
     except Exception as e:
         log(f"  ❌ public: {type(e).__name__}: {e}")
         public = []
 
-    # نتیجه
+
     log("\n" + "=" * 60)
     log("🎯 نتیجه نهایی")
     log("=" * 60)

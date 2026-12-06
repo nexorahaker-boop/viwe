@@ -144,7 +144,7 @@ def cycle():
                     dead += 1
                 _fail[port] = 0
 
-    # state
+
     ips = {}
     for a in alive:
         ips.setdefault(a["ip"], []).append(a["port"])
@@ -157,11 +157,11 @@ def cycle():
         "port_to_ip": {str(a["port"]): a["ip"] for a in alive},
     }, indent=2))
 
-    # mapping حفظ شود (فقط اگه اکانت جدید داشتیم)
+
     if MAP.exists():
         try:
             mapping = json.loads(MAP.read_text())
-            # آپدیت IP اگه پورت هنوز هست
+
             port_to_ip = {str(a["port"]): a["ip"] for a in alive}
             changed = False
             for phone, info in mapping.items():

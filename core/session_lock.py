@@ -6,7 +6,6 @@ import asyncio
 from models import database as db
 
 
-# قفل per-phone
 _LOCKS = {}
 
 

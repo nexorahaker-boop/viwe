@@ -27,8 +27,6 @@ def use_members_menu() -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
-# ── جوین توی جوین اجباری ──────────────────────────────────────────────────────
-
 def forced_join_menu(enabled: bool) -> InlineKeyboardMarkup:
     """منوی اصلی جوین توی جوین اجباری"""
     b = InlineKeyboardBuilder()
@@ -152,12 +150,12 @@ def smart_scheduler_menu(mode: str) -> InlineKeyboardMarkup:
     """منوی مدیریت شیفت هوشمند"""
     b = InlineKeyboardBuilder()
     if mode == "auto":
-        # حالت خودکار — فقط سه دکمه ضروری
+
         b.button(text="📊 آمار یادگیری",        callback_data="sched:stats")
         b.button(text="🔧 رفتن به حالت دستی",   callback_data="sched:set_manual")
         b.button(text="🗑 ریست یادگیری",         callback_data="sched:reset_learning")
     else:
-        # حالت دستی — یه دکمه فعال‌سازی
+
         b.button(text="🤖 فعال کردن حالت خودکار", callback_data="sched:set_auto")
     b.button(text="🔙 برگشت به تنظیمات",        callback_data="menu:settings")
     b.adjust(1)

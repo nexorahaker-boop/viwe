@@ -29,9 +29,9 @@ class Config:
     LOG_DIR      = BASE_DIR / "logs"
     DB_PATH      = BASE_DIR / os.getenv("DB_PATH", "data/bot.db")
 
-    # ── Supabase (جایگزین SQLite) ──────────────────────────────
+
     SUPABASE_URL = os.getenv("SUPABASE_URL", "")
-    SUPABASE_KEY = os.getenv("SUPABASE_KEY", "")   # service_role key
+    SUPABASE_KEY = os.getenv("SUPABASE_KEY", "")                     
 
     PROXY_START_PORT   = _get_int("PROXY_START_PORT", 40000)
     LOG_CHANNEL_ID     = _get_int("LOG_CHANNEL_ID", 0)
@@ -39,20 +39,20 @@ class Config:
     SHIFT_SIZE         = 75
     SHIFT_MINUTES      = 30
 
-    # ── تارگت ─────────────────────────────────────────────────
+
     TARGET_GROUP_ID    = _get_int("TARGET_GROUP_ID", 0)
 
-    # ── تعداد شیفت‌ها (قابل تغییر از ربات) ───────────────────
-    NUM_SHIFTS: int    = _get_int("NUM_SHIFTS", 4)   # پیش‌فرض ۴ شیفت
+
+    NUM_SHIFTS: int    = _get_int("NUM_SHIFTS", 4)                   
 
     AUTO_VIEW_ENABLED  = _get_int("AUTO_VIEW_ENABLED", 1) == 1
     AUTO_VIEW_DELAY_MS = _get_int("AUTO_VIEW_DELAY_MS", 0)
 
-    # ── بازه تایم شیفت (ثانیه) ────────────────────────────────
-    SHIFT_MIN_SEC: int = _get_int("SHIFT_MIN_SEC", 1500)   # 25 دقیقه
-    SHIFT_MAX_SEC: int = _get_int("SHIFT_MAX_SEC", 2700)   # 45 دقیقه
 
-    # ── Webhook ────────────────────────────────────────────────
+    SHIFT_MIN_SEC: int = _get_int("SHIFT_MIN_SEC", 1500)             
+    SHIFT_MAX_SEC: int = _get_int("SHIFT_MAX_SEC", 2700)             
+
+
     WEBHOOK_BASE_URL = os.getenv("WEBHOOK_BASE_URL", "")
     WEBHOOK_PATH     = os.getenv("WEBHOOK_PATH", "/webhook")
     WEBHOOK_SECRET   = os.getenv("WEBHOOK_SECRET", "")

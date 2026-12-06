@@ -22,7 +22,7 @@ async def check_one(phone, sem):
             target = Config.TARGET_CHANNEL_USERNAME or Config.TARGET_CHANNEL_ID
             entity = await asyncio.wait_for(client.get_entity(target), timeout=15)
 
-            # چک عضویت
+
             try:
                 from telethon.tl.functions.channels import GetParticipantRequest
                 await asyncio.wait_for(

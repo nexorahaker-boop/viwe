@@ -20,21 +20,21 @@ FARM_FILE = Path("/root/tg_master_bot/proxies/free_proxy_farm.json")
 TEST_URL = "https://api.ipify.org"
 TEST_TIMEOUT = 8
 
-# ═══ منابع رایگان ═══
+
 SOURCES = [
-    # proxyscrape
+
     ("https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=socks5&timeout=5000&country=all&skip=0&proxy_format=ipport&format=text", "socks5", "text"),
     ("https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&timeout=5000&proxy_format=ipport&format=text", "http", "text"),
-    # free-proxy-list.net
+
     ("https://free-proxy-list.net/", "http", "html"),
     ("https://www.socks-proxy.net/", "socks5", "html"),
-    # github lists
+
     ("https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/socks5.txt", "socks5", "text"),
     ("https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt", "http", "text"),
     ("https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.txt", "socks5", "text"),
     ("https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt", "http", "text"),
     ("https://raw.githubusercontent.com/hookzof/socks5_list/master/proxy.txt", "socks5", "text"),
-    # proxifly
+
     ("https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/socks5/data.txt", "socks5", "text"),
     ("https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.txt", "http", "text"),
 ]
@@ -52,13 +52,13 @@ async def fetch_source(session, url, ptype, kind):
 
     proxies = []
     if kind == "text":
-        # الگو: ip:port
+
         for line in text.split("\n"):
             line = line.strip()
             if re.match(r'^\d+\.\d+\.\d+\.\d+:\d+$', line):
                 proxies.append((ptype, line))
     elif kind == "html":
-        # استخراج از HTML
+
         for match in re.finditer(r'(\d+\.\d+\.\d+\.\d+)[^\d]+(\d{2,5})', text):
             proxies.append((ptype, f"{match.group(1)}:{match.group(2)}"))
 
@@ -100,7 +100,7 @@ async def collect_and_test():
     print("  🌐 Proxy Farm — جمع‌آوری از منابع رایگان")
     print("═" * 60)
 
-    # ═══ ۱. جمع‌آوری ═══
+
     print(f"\n⏳ جمع‌آوری از {len(SOURCES)} منبع...")
     all_proxies = set()
 
@@ -116,9 +116,9 @@ async def collect_and_test():
 
     print(f"\n📦 مجموع خام: {len(all_proxies)} proxy")
 
-    # ═══ ۲. تست موازی ═══
+
     print(f"\n⏳ تست {len(all_proxies)} proxy (ممکنه ۲-۳ دقیقه طول بکشه)...")
-    sem = asyncio.Semaphore(100)  # ۱۰۰ تا موازی
+    sem = asyncio.Semaphore(100)                
 
     async with aiohttp.ClientSession() as session:
         tasks = [test_proxy(session, ptype, p, sem) for ptype, p in all_proxies]
@@ -126,7 +126,7 @@ async def collect_and_test():
 
     healthy = [r for r in results if isinstance(r, dict)]
 
-    # ═══ ۳. گروه‌بندی بر اساس IP خروجی ═══
+
     by_ip = {}
     for h in healthy:
         by_ip.setdefault(h["exit_ip"], []).append(h)
@@ -134,7 +134,7 @@ async def collect_and_test():
     print(f"\n✅ سالم: {len(healthy)} proxy")
     print(f"🌐 IP یکتا: {len(by_ip)}")
 
-    # ═══ ۴. ذخیره ═══
+
     data = {
         "updated_at": datetime.now().isoformat(),
         "total_proxies": len(healthy),
@@ -147,7 +147,7 @@ async def collect_and_test():
 
     print(f"\n💾 ذخیره شد: {FARM_FILE}")
 
-    # نمونه
+
     print(f"\n📋 نمونه ۱۰ proxy:")
     for h in healthy[:10]:
         print(f"  {h['type']}://{h['proxy']} → IP: {h['exit_ip']}")

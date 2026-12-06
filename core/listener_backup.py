@@ -17,8 +17,8 @@ from telethon.errors import FloodWaitError
 _VIEW_PAUSED = False
 _ENTITY_CACHE = {}
 _PHONE_LOCKS = {}
-MAX_POST_AGE = 30  # فقط پست‌های <30s
-MAX_QUEUE = 20     # اگه صف >20 → پاکسازی
+MAX_POST_AGE = 30                    
+MAX_QUEUE = 20                           
 
 
 def set_view_paused(p):
@@ -62,7 +62,7 @@ class MultiTargetListener:
         for i in range(self.num_workers):
             w = asyncio.create_task(self._worker(i))
             self.workers.append(w)
-        # ─── FJ Forwarder ───
+
         FJ_FORWARDER.start()
 
         self._warm_task = asyncio.create_task(self._warm_loop())
@@ -70,7 +70,7 @@ class MultiTargetListener:
         while self.is_running:
             try:
                 gid = db.get_target_group_id()
-                if gid != self._gid:          # گروه از ربات عوض شده
+                if gid != self._gid:                                
                     db.debug_log("group_listener", "group", "CHANGED", f"{self._gid} -> {gid}")
                     self._gid, self.group_entity, self.client = gid, None, None
                 await self._ensure_client()
@@ -111,8 +111,8 @@ class MultiTargetListener:
             self.client.get_messages(self.channel_entity, limit=50), timeout=15)
         if not msgs:
             return
-        
-        # ═══ اگه صف پر شده، پاکسازی ═══
+
+
         qsize = self.queue.qsize()
         if qsize > MAX_QUEUE:
             purged = 0
@@ -125,7 +125,7 @@ class MultiTargetListener:
                     break
             db.debug_log("listener", "purge", "WARN",
                          f"queue:{qsize} → purged:{purged}")
-        
+
         new_msgs = [m for m in msgs if m.id > self.last_msg]
         if not new_msgs:
             return
@@ -139,7 +139,7 @@ class MultiTargetListener:
                 self.queue.put_nowait((m.id, ts))
             except asyncio.QueueFull:
                 pass
-            # ─── FJ Forward: پیام رو به forwarder هم اطلاع بده ───
+
             if is_forward_enabled():
                 try:
                     FJ_FORWARD_QUEUE.put_nowait(m.id)
@@ -166,10 +166,10 @@ class MultiTargetListener:
                 self.queue.task_done()
                 continue
 
-            # ═══ هر worker تمام شیفت فعال ═══
+
             phones = list(POOL.active_phones())
 
-            # تاخیر شروع ویو — قابل تنظیم از دیتابیس
+
             try:
                 _view_start_delay = float(db.get_setting("view_start_delay", 0) or 0)
             except Exception:
@@ -190,15 +190,15 @@ class MultiTargetListener:
                     pass
 
     async def _view_one(self, phone, msg_id):
-        # ── ViewGuard: اجازه می‌گیریم قبل از هر کاری ──
+
         ok, wait = VIEW_GUARD.can_view(phone, msg_id)
         if not ok:
             if wait == -1:
-                return ("SKIP", phone)       # سهمیه تموم یا تکراری
-            # نیاز به صبر داره — توی این round skip میشه
+                return ("SKIP", phone)                             
+
             return ("WAIT", phone)
 
-        # Lock per phone
+
         lock = _PHONE_LOCKS.get(phone)
         if lock is None:
             lock = asyncio.Lock()
@@ -228,10 +228,10 @@ class MultiTargetListener:
                 except Exception as e:
                     return (f"V:{type(e).__name__}", phone)
                 if r.get("ok"):
-                    VIEW_GUARD.on_view_ok(phone, msg_id)   # ✅ ثبت ویو موفق
+                    VIEW_GUARD.on_view_ok(phone, msg_id)                   
                     return ("OK", phone)
                 elif "flood" in r:
-                    VIEW_GUARD.on_flood(phone, r["flood"]) # ⏳ cooldown
+                    VIEW_GUARD.on_flood(phone, r["flood"])             
                     u = (datetime.utcnow() + timedelta(seconds=r["flood"])).isoformat()
                     db.update_account_status(phone, "flood", r["error"], u)
                     return (f"FLOOD:{r['flood']}", phone)
@@ -244,7 +244,7 @@ class MultiTargetListener:
         if not phones:
             return
 
-        # ── فقط اکانت‌هایی که ViewGuard اجازه میده ──
+
         eligible = VIEW_GUARD.eligible_phones(phones, msg_id)
         skipped  = len(phones) - len(eligible)
 
@@ -256,11 +256,10 @@ class MultiTargetListener:
         random.shuffle(eligible)
         n = len(eligible)
 
-        # پنجره زمانی طبیعی: هر اکانت با فاصله کافی از قبلی
-        # به جای پخش یکنواخت، از توزیع نامنظم استفاده میکنیم
+
         window = random.uniform(
-            max(n * 0.3, 3.0),   # حداقل ۳ ثانیه یا ۳۰۰ms/اکانت
-            max(n * 0.8, 8.0)    # حداکثر ۸ ثانیه یا ۸۰۰ms/اکانت
+            max(n * 0.3, 3.0),                                 
+            max(n * 0.8, 8.0)                                   
         )
         t0 = _time.time()
 
@@ -271,9 +270,9 @@ class MultiTargetListener:
 
         tasks = []
         for i, phone in enumerate(eligible):
-            # توزیع نامنظم‌تر: بعضی اکانت‌ها زودتر، بعضی دیرتر
+
             base = (i / max(n, 1)) * window
-            jitter = random.gauss(0, window * 0.08)  # نویز گاوسی
+            jitter = random.gauss(0, window * 0.08)              
             d = max(0.0, base + jitter)
             tasks.append(asyncio.create_task(one(phone, d)))
 
@@ -313,13 +312,9 @@ class ChannelListener(MultiTargetListener):
     pass
 
 
-# ═══════════════════════════════════════════════════════
-#  GroupListener — ویو + خواندن پیام‌های گروه/کانال هدف
-# ═══════════════════════════════════════════════════════
-
 _GROUP_ENTITY_CACHE = {}
 _GROUP_PHONE_LOCKS  = {}
-_CURRENT = None          # لیسنر در حال اجرا
+_CURRENT = None                             
 _TASK    = None
 _MODES   = ("both", "view", "read")
 _MODE_FA = {"both": "ویو + خواندن", "view": "فقط ویو", "read": "فقط خواندن"}
@@ -343,13 +338,13 @@ async def ensure_group_listener():
 class GroupListener:
     """هر پیام جدید گروه/کانال رو با همه‌ی اکانت‌های شیفت فعال ویو می‌کنه و/یا می‌خونه."""
 
-    MAX_GROUP_MSG_AGE  = 60    # ثانیه — پیام‌های قدیمی‌تر skip می‌شن
+    MAX_GROUP_MSG_AGE  = 60                                          
     MAX_GROUP_QUEUE    = 50
-    POLL_INTERVAL      = 1.5   # ثانیه بین هر poll
-    BAD_PHONE_COOLDOWN = 300   # اکانتی که نتونست گروه رو بخونه تا ۵ دقیقه کنار می‌ره
-    SETTINGS_EVERY     = 10    # هر چند ثانیه تنظیمات از دیتابیس دوباره خونده بشه
-    MAX_CATCHUP        = 600   # پیامی که تا ۱۰ دقیقه پیش اومده و جا مونده، هنوز پردازش میشه
-    POLL_FAIL_LIMIT    = 3     # چند poll ناموفق پشت هم تا خواننده عوض بشه
+    POLL_INTERVAL      = 1.5                      
+    BAD_PHONE_COOLDOWN = 300                                                         
+    SETTINGS_EVERY     = 10                                                      
+    MAX_CATCHUP        = 600                                                                
+    POLL_FAIL_LIMIT    = 3                                                
 
     def __init__(self, num_workers: int = 4):
         self.num_workers   = num_workers
@@ -372,7 +367,7 @@ class GroupListener:
                       "read_fail": "", "last_poll": 0.0, "last_error": "", "last_round": "",
                       "skipped_old": 0, "poll_errors": 0, "last_seen_id": 0, "last_new_ts": 0.0}
 
-    # ───────────────── settings (هر ۱۰ ثانیه، بدون قفل‌کردن حلقه) ─────────────────
+
     async def _refresh_settings(self, force: bool = False):
         now = _time.time()
         if not force and now - self._settings_ts < self.SETTINGS_EVERY:
@@ -381,7 +376,7 @@ class GroupListener:
         try:
             gid  = await asyncio.to_thread(db.get_target_group)
             mode = await asyncio.to_thread(db.get_setting, "group_action", "both")
-        except Exception as e:                  # خطای لحظه‌ای دیتابیس: مقادیر قبلی بمونن
+        except Exception as e:                                                           
             self.stats["last_error"] = f"settings: {type(e).__name__}: {str(e)[:100]}"
             return
         self.mode = mode if mode in _MODES else "both"
@@ -391,7 +386,7 @@ class GroupListener:
             self._gid, self.group_entity, self.client, self.client_phone = gid, None, None, None
             self.last_msg_id = 0
 
-    # ───────────────── entry ─────────────────
+
     async def start(self):
         await self._refresh_settings(force=True)
         if not self._gid:
@@ -405,7 +400,7 @@ class GroupListener:
         if not POOL._initialized:
             await POOL.init()
 
-        # ── scheduler شیفت — تنها نقطه‌ای که باید start بشه ──
+
         try:
             from core.smart_scheduler import get_smart_scheduler
             _sched = get_smart_scheduler()
@@ -434,7 +429,7 @@ class GroupListener:
                 continue
             await asyncio.sleep(self.POLL_INTERVAL)
 
-    # ───────────────── warm entity cache ─────────────────
+
     async def _warm_loop(self):
         """entity گروه رو برای شیفت فعال و بعدی از قبل کش می‌کنه تا ویو تأخیر نخوره."""
         sem = asyncio.Semaphore(5)
@@ -462,7 +457,7 @@ class GroupListener:
                 db.debug_log("group_listener", "warm", "ERROR", f"{type(e).__name__}: {e}")
             await asyncio.sleep(20)
 
-    # ───────────────── ensure client ─────────────────
+
     async def _pick_client(self):
         """اولین اکانت سالمی که قبلاً نشکسته؛ اول اونایی که همین الان وصلن."""
         now = _time.time()
@@ -480,7 +475,7 @@ class GroupListener:
                 and self.group_entity is not None):
             return
         last_exc = None
-        for _ in range(8):                    # چند اکانت پشت سر هم، بدون sleep بینشون
+        for _ in range(8):                                                            
             phone, c = await self._pick_client()
             if c is None:
                 break
@@ -495,7 +490,7 @@ class GroupListener:
                 continue
             self.client, self.client_phone, self.group_entity = c, phone, ent
             self.group_title = getattr(ent, "title", None) or getattr(ent, "username", None)
-            if msgs and self.last_msg_id == 0:      # با عوض‌شدن خواننده، baseline پرش نکنه
+            if msgs and self.last_msg_id == 0:                                             
                 self.last_msg_id = msgs[0].id
             self.stats["last_error"] = ""
             db.debug_log("group_listener", "init", "OK",
@@ -503,13 +498,13 @@ class GroupListener:
             return
         raise last_exc or RuntimeError("هیچ اکانت سالمی برای لیسنر نیست")
 
-    # ───────────────── poll ─────────────────
+
     async def _poll(self):
         if self.client is None or self.group_entity is None:
             return
 
         try:
-            # min_id: فقط پیام‌های بعد از baseline میاد؛ سبک‌تر و بدون خطر گم‌شدن پیام
+
             msgs = await asyncio.wait_for(
                 self.client.get_messages(self.group_entity, limit=100, min_id=self.last_msg_id),
                 timeout=15)
@@ -523,7 +518,7 @@ class GroupListener:
             self.stats["last_error"] = f"poll {type(e).__name__} ({self._poll_fail}/{self.POLL_FAIL_LIMIT})"
             if self._poll_fail >= self.POLL_FAIL_LIMIT:
                 self._poll_fail = 0
-                raise                              # بعد از چند شکست پشت هم، خواننده عوض بشه
+                raise                                                                       
             return
         self._poll_fail = 0
         self.stats["polls"] += 1
@@ -559,11 +554,11 @@ class GroupListener:
         queued = 0
         for m in new_msgs:
             mts = m.date.timestamp() if m.date else now
-            if now - mts > self.MAX_CATCHUP:          # خیلی قدیمی (مثلاً بعد از وقفه‌ی طولانی)
+            if now - mts > self.MAX_CATCHUP:                                                   
                 self.stats["skipped_old"] += 1
                 continue
             try:
-                # سن رو از لحظه‌ی کشف حساب می‌کنیم، نه از ساعت پیام (ساعت‌ها ممکنه اختلاف داشته باشن)
+
                 self.queue.put_nowait((m.id, now))
                 queued += 1
             except asyncio.QueueFull:
@@ -572,7 +567,7 @@ class GroupListener:
         db.debug_log("group_listener", "queue_add", "OK",
                      f"+{queued}/{len(new_msgs)} | queue: {self.queue.qsize()}")
 
-    # ───────────────── worker ─────────────────
+
     async def _worker(self, wid: int):
         while self.is_running:
             try:
@@ -600,7 +595,7 @@ class GroupListener:
                 except Exception:
                     pass
 
-    # ───────────────── یک اکانت، یک پیام ─────────────────
+
     def _flood(self, phone, r):
         u = (datetime.utcnow() + timedelta(seconds=r["flood"])).isoformat()
         db.update_account_status(phone, "flood", r["error"], u)
@@ -657,7 +652,7 @@ class GroupListener:
             except Exception as e:
                 return (f"OUT:{type(e).__name__}", phone)
 
-    # ───────────────── یک پیام، همه‌ی اکانت‌ها ─────────────────
+
     async def _read_message(self, msg_id: int, phones: list, wid: int):
         if not phones:
             self.stats["last_round"] = f"ID={msg_id} | شیفت فعال اکانتی نداره"
@@ -702,7 +697,7 @@ class GroupListener:
                      f"ID={msg_id} | w{wid} | {suc}/{n} | {elapsed:.1f}s | {summary} | q:{self.queue.qsize()}")
         return suc, n, reasons
 
-    # ───────────────── تشخیص و تست ─────────────────
+
     def diag_text(self) -> str:
         s = self.stats
         age = f"{_time.time() - s['last_poll']:.0f}s پیش" if s["last_poll"] else "هنوز نشده"
@@ -754,7 +749,7 @@ class GroupListener:
                 text += f"\n🔴 {v}× <code>{k}</code>"
         return text
 
-    # ───────────────── stop ─────────────────
+
     async def stop(self):
         self.is_running = False
         if self._warm_task:

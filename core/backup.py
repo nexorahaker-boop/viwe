@@ -31,7 +31,7 @@ def create_backup():
     tmp.mkdir(parents=True, exist_ok=True)
 
     try:
-        # دیتابیس (اگه WAL داره، checkpoint کن)
+
         try:
             conn = db.get_conn()
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -39,21 +39,21 @@ def create_backup():
         except Exception:
             pass
 
-        # کپی دیتابیس
+
         if Config.DB_PATH.exists():
             shutil.copy2(Config.DB_PATH, tmp / "tg_system.db")
 
-        # .env
+
         env_file = Config.BASE_DIR / ".env"
         if env_file.exists():
             shutil.copy2(env_file, tmp / ".env")
 
-        # healthy_ports
+
         hp = Config.BASE_DIR / "proxies" / "healthy_ports.json"
         if hp.exists():
             shutil.copy2(hp, tmp / "healthy_ports.json")
 
-        # warp_pool configs
+
         pool = Config.PROXY_DIR / "warp_pool"
         if pool.exists():
             dst_pool = tmp / "warp_pool"
@@ -61,7 +61,7 @@ def create_backup():
             for f in pool.glob("warp_*.conf"):
                 shutil.copy2(f, dst_pool / f.name)
 
-        # tar.gz
+
         with tarfile.open(backup_file, "w:gz") as tar:
             tar.add(tmp, arcname=f"backup_{timestamp}")
 
@@ -90,7 +90,7 @@ def cleanup_old():
 
 async def backup_loop(interval_hours=1):
     """حلقه بکاپ هر N ساعت"""
-    await asyncio.sleep(60)  # ۱ دقیقه صبر اول
+    await asyncio.sleep(60)                   
     while True:
         try:
             create_backup()

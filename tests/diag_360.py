@@ -34,7 +34,7 @@ async def main():
     print(f"   TARGET_CHANNEL_ID: {Config.TARGET_CHANNEL_ID}")
     print(f"   TARGET_CHANNEL_USERNAME: {Config.TARGET_CHANNEL_USERNAME}")
 
-    # ═══ مرحله ۱: یه اکانت به‌عنوان ادمین، یه پیام جدید بذار ═══
+
     print("\n" + "═" * 70)
     print("مرحله ۱: ارسال پیام تستی از ادمین")
     print("═" * 70)
@@ -57,7 +57,7 @@ async def main():
     me = await admin_client.get_me()
     print(f"👤 ادمین: {admin_phone} → @{me.username or me.first_name}")
 
-    # پیدا کردن کانال
+
     try:
         ch = await admin_client.get_entity(target)
         print(f"✅ کانال پیدا شد: {ch.title} | id={ch.id}")
@@ -67,7 +67,7 @@ async def main():
         await admin_client.disconnect()
         return
 
-    # ارسال پیام
+
     try:
         sent = await admin_client.send_message(ch, f"تست دیاگ {datetime.now().strftime('%H:%M:%S')}")
         print(f"✅ پیام ارسال شد: ID={sent.id}")
@@ -80,12 +80,12 @@ async def main():
 
     await asyncio.sleep(3)
 
-    # ═══ مرحله ۲: peer_id درست چیه؟ ═══
+
     print("\n" + "═" * 70)
     print("مرحله ۲: تست peer_id")
     print("═" * 70)
 
-    # حالت‌های مختلف peer
+
     peer_variants = [
         ("channel_entity", ch),
         ("int_minus_100", -1000000000000 - ch.id),
@@ -105,12 +105,12 @@ async def main():
         except Exception as e:
             print(f"  ❌ {name}: {type(e).__name__}: {str(e)[:80]}")
 
-    # ═══ مرحله ۳: با هر اکانت جداگانه امتحان کن ═══
+
     print("\n" + "═" * 70)
     print("مرحله ۳: تست سین با ۵ اکانت مختلف")
     print("═" * 70)
 
-    # ۵ اکانت نمونه (شامل ادمین)
+
     sample = accounts[:5]
     results = {"OK": 0, "FAIL": 0}
 
@@ -131,7 +131,7 @@ async def main():
                 await c.disconnect()
                 continue
 
-            # امتحان با channel_entity
+
             try:
                 ent = await asyncio.wait_for(c.get_entity(Config.TARGET_CHANNEL_USERNAME or Config.TARGET_CHANNEL_ID), timeout=10)
             except Exception as e:
@@ -140,7 +140,7 @@ async def main():
                 await c.disconnect()
                 continue
 
-            # سین
+
             try:
                 r = await asyncio.wait_for(
                     c(functions.messages.GetMessagesViewsRequest(
@@ -165,7 +165,7 @@ async def main():
             except Exception:
                 pass
 
-    # ═══ مرحله ۴: چک views فعلی ═══
+
     print("\n" + "═" * 70)
     print("مرحله ۴: views نهایی")
     print("═" * 70)
@@ -179,7 +179,7 @@ async def main():
     except Exception as e:
         print(f"❌ {e}")
 
-    # ═══ خلاصه ═══
+
     print("\n" + "█" * 70)
     print(f"  ✅ موفق: {results['OK']}  |  ❌ fail: {results['FAIL']}")
     print("█" * 70)

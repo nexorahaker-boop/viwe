@@ -20,17 +20,17 @@ FARM_FILE = Path("/root/tg_master_bot/proxies/free_proxy_farm.json")
 TEST_URL = "https://api.ipify.org"
 TIMEOUT = 3
 CONCURRENCY = 500
-MAX_TEST = 3000   # فقط ۳۰۰۰ تا برتر
+MAX_TEST = 3000                     
 
-# ═══ فقط منابع کوچک و باکیفیت ═══
+
 SOURCES = [
-    # proxyscrape (500 + 339)
+
     ("https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=socks5&timeout=3000&format=text&proxy_format=ipport", "socks5"),
     ("https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&timeout=3000&format=text&proxy_format=ipport", "http"),
-    # monosans (168 + 213)
+
     ("https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.txt", "socks5"),
     ("https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt", "http"),
-    # proxifly معتبرترین
+
     ("https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/socks5/data.txt", "socks5"),
     ("https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.txt", "http"),
 ]
@@ -47,7 +47,7 @@ async def fetch(session, url, ptype):
     out = []
     for line in text.split("\n"):
         line = line.strip()
-        # الگوهای مختلف
+
         m = re.match(r'^(\d+\.\d+\.\d+\.\d+):(\d+)$', line)
         if m:
             out.append((ptype, f"{m.group(1)}:{m.group(2)}"))
@@ -77,7 +77,7 @@ async def main():
     print("  🌐 Proxy Farm v2 (سریع)")
     print("═" * 60)
 
-    # ═══ جمع‌آوری ═══
+
     print(f"\n⏳ جمع‌آوری از {len(SOURCES)} منبع...")
     all_proxies = set()
     async with aiohttp.ClientSession() as session:
@@ -89,21 +89,21 @@ async def main():
 
     print(f"\n📦 مجموع خام (بعد از dedup): {len(all_proxies)}")
 
-    # ═══ محدود کردن به ۳۰۰۰ ═══
+
     to_test = list(all_proxies)[:MAX_TEST]
     print(f"🎯 تست روی {len(to_test)} proxy (با {CONCURRENCY} موازی، timeout={TIMEOUT}s)")
 
     est_seconds = (len(to_test) / CONCURRENCY) * TIMEOUT
     print(f"⏱️  زمان تخمینی: {est_seconds:.0f} ثانیه")
 
-    # ═══ تست موازی ═══
+
     print(f"\n⏳ شروع تست...")
     sem = asyncio.Semaphore(CONCURRENCY)
     results = []
 
     async with aiohttp.ClientSession() as session:
         tasks = [test_one(session, pt, p, sem, results) for pt, p in to_test]
-        # progress
+
         done_count = [0]
         total = len(tasks)
 
@@ -119,7 +119,7 @@ async def main():
         await asyncio.gather(*tasks, return_exceptions=True)
         prog_task.cancel()
 
-    # ═══ گروه‌بندی ═══
+
     by_ip = {}
     for r in results:
         by_ip.setdefault(r["exit_ip"], []).append(r)
@@ -127,7 +127,7 @@ async def main():
     print(f"\n✅ سالم: {len(results)} proxy")
     print(f"🌐 IP یکتا: {len(by_ip)}")
 
-    # ═══ ذخیره ═══
+
     data = {
         "updated_at": datetime.now().isoformat(),
         "total_proxies": len(results),

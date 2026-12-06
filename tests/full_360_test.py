@@ -33,9 +33,6 @@ def header(t):
     print(f"{'═' * 60}")
 
 
-# ═══════════════════════════════════════════════════════════
-# ۱. بررسی ساختار دیتابیس
-# ═══════════════════════════════════════════════════════════
 def test_1_database():
     header("۱. ساختار دیتابیس و اکانت‌ها")
     accounts = db.get_all_accounts()
@@ -44,7 +41,7 @@ def test_1_database():
     for a in accounts:
         print(f"   {a['phone']} | شیفت: {a['shift']} | وضعیت: {a['status']} | پورت: {a.get('proxy_port', '-')}")
 
-    # توزیع شیفت
+
     shift_a = len([a for a in accounts if a['shift'] == 'A'])
     shift_b = len([a for a in accounts if a['shift'] == 'B'])
     print()
@@ -54,9 +51,6 @@ def test_1_database():
     return accounts
 
 
-# ═══════════════════════════════════════════════════════════
-# ۲. توزیع IP
-# ═══════════════════════════════════════════════════════════
 def test_2_ips():
     header("۲. توزیع IP سالم")
     if not HEALTHY_FILE.exists():
@@ -71,9 +65,6 @@ def test_2_ips():
     return data
 
 
-# ═══════════════════════════════════════════════════════════
-# ۳. شبیه‌سازی تخصیص IP به N اکانت مجازی
-# ═══════════════════════════════════════════════════════════
 def test_3_ip_allocation(ip_data, n_accounts=75):
     header(f"۳. شبیه‌سازی تخصیص IP برای {n_accounts} اکانت")
     ips = ip_data.get("ips", [])
@@ -82,7 +73,7 @@ def test_3_ip_allocation(ip_data, n_accounts=75):
         print("❌ IPی موجود نیست")
         return
 
-    # شبیه‌سازی hash بر اساس شماره مجازی
+
     ip_count = {}
     for i in range(n_accounts):
         fake_phone = f"+9891{i:08d}"
@@ -95,7 +86,7 @@ def test_3_ip_allocation(ip_data, n_accounts=75):
         pct = cnt * 100 // n_accounts
         print(f"   {ip}: {cnt} اکانت ({pct}%)")
 
-    # ارزیابی
+
     print()
     max_per_ip = max(ip_count.values())
     if max_per_ip <= 30:
@@ -106,9 +97,6 @@ def test_3_ip_allocation(ip_data, n_accounts=75):
         print(f"❌ توزیع نامتوازن (max {max_per_ip} اکانت/IP)")
 
 
-# ═══════════════════════════════════════════════════════════
-# ۴. تست سین موازی با اکانت‌های موجود
-# ═══════════════════════════════════════════════════════════
 async def test_4_parallel_view(accounts, msg_id=None):
     header("۴. تست سین موازی با اکانت‌های موجود")
 
@@ -116,7 +104,7 @@ async def test_4_parallel_view(accounts, msg_id=None):
         print("❌ اکانتی نیست")
         return
 
-    # اگه msg_id ندی، آخرین پیام کانال رو بگیر
+
     session_string = db.get_session(accounts[0]["phone"])
     client = make_client(session_string, phone=accounts[0]["phone"])
     await client.connect()
@@ -127,7 +115,7 @@ async def test_4_parallel_view(accounts, msg_id=None):
         msg_id = msgs[0].id
         print(f"🎯 پیام تست: {msg_id}")
 
-    # قبل
+
     from telethon import functions
     before = await client(functions.messages.GetMessagesViewsRequest(
         peer=channel, id=[msg_id], increment=False))
@@ -163,7 +151,7 @@ async def test_4_parallel_view(accounts, msg_id=None):
 
     t_total = time.perf_counter() - t0
 
-    # نتیجه
+
     print()
     success = sum(1 for r in results if r[1])
     print(f"📊 نتایج:")
@@ -176,7 +164,7 @@ async def test_4_parallel_view(accounts, msg_id=None):
     print(f"✅ موفق: {success}/{len(accounts)}")
     print(f"🕐 میانگین: {t_total*1000/len(accounts):.0f}ms/اکانت")
 
-    # تأیید
+
     await asyncio.sleep(3)
     client2 = make_client(db.get_session(accounts[0]["phone"]), phone=accounts[0]["phone"])
     await client2.connect()
@@ -189,9 +177,6 @@ async def test_4_parallel_view(accounts, msg_id=None):
     return t_total, success, len(accounts)
 
 
-# ═══════════════════════════════════════════════════════════
-# ۵. تخمین زمان برای ۷۵ اکانت
-# ═══════════════════════════════════════════════════════════
 def test_5_extrapolate(elapsed=None, success=None, total=None):
     header("۵. تخمین زمان برای ۷۵ و ۱۵۰ اکانت")
     if elapsed is None:
@@ -200,17 +185,14 @@ def test_5_extrapolate(elapsed=None, success=None, total=None):
 
     per_account = elapsed / total
     for n in [75, 150]:
-        # چون موازی هستیم، زمان کل تقریباً ثابت می‌مونه
-        estimated = per_account * n if n <= total * 2 else per_account * 2  # ساده‌سازی
+
+        estimated = per_account * n if n <= total * 2 else per_account * 2             
         print(f"📊 برای {n} اکانت: ~{estimated:.1f}s (میانگین {per_account*1000:.0f}ms/اکانت)")
 
 
-# ═══════════════════════════════════════════════════════════
-# ۶. تست پست‌های پشت سر هم (شبیه‌سازی polling)
-# ═══════════════════════════════════════════════════════════
 def test_6_rapid_posts():
     header("۶. آنالیز پست‌های پشت سر هم")
-    poll = 2  # ثانیه
+    poll = 2         
     print(f"⚙️  polling interval: {poll}s")
     print()
     print("📊 سناریوهای مختلف:")
@@ -230,9 +212,6 @@ def test_6_rapid_posts():
     print("✅ Listener فعلی: همزمان تا 50 پیام رو پردازش می‌کنه")
 
 
-# ═══════════════════════════════════════════════════════════
-# ۷. چرخش ۷۵/۱۵۰
-# ═══════════════════════════════════════════════════════════
 def test_7_rotation():
     header("۷. مدل چرخش ۷۵/۱۵۰")
     print("📊 مدل فعلی: 30 دقیقه چرخش")
@@ -251,9 +230,6 @@ def test_7_rotation():
     print("   ✅ همیشه 75 آنلاین")
 
 
-# ═══════════════════════════════════════════════════════════
-# اجرای همه
-# ═══════════════════════════════════════════════════════════
 async def main():
     print()
     print("█" * 60)

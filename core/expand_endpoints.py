@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import Config
 
-# endpointهای جدید که تست نشده
+
 NEW_ENDPOINTS = [
     "188.114.100.1:500",
     "188.114.101.1:500",
@@ -37,7 +37,7 @@ async def test_endpoint(ep):
     import tempfile
     import subprocess
 
-    # از کانفیگ موجود کپی بگیر و endpoint رو عوض کن
+
     src = None
     for conf in (Config.PROXY_DIR / "warp_pool").glob("warp_*.conf"):
         src = conf

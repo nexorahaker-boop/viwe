@@ -13,7 +13,7 @@ LOG_FILE = Path("/root/tg_master_bot/logs/hunt.log")
 
 DURATION_MINUTES = 20
 
-# ═══ 40 endpoint WARP ═══
+
 ENDPOINTS = []
 for base in ["162.159.192", "162.159.193", "188.114.96", "188.114.97", "188.114.98", "188.114.99"]:
     for i in range(1, 10):
@@ -29,7 +29,7 @@ ENDPOINTS += [
     "162.159.195.2:2408",
 ]
 
-# ═══ منابع پروکسی عمومی ═══
+
 PROXY_SOURCES = [
     "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/socks5.txt",
     "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt",
@@ -54,9 +54,6 @@ def log(msg):
         pass
 
 
-# ═══════════════════════════════════════════════════════════
-#  بخش ۱: WARP IP Hunting
-# ═══════════════════════════════════════════════════════════
 def get_port(conf):
     try:
         for line in conf.read_text().splitlines():
@@ -170,18 +167,18 @@ def warp_hunt_batch(batch_size, start_port, collected_ips):
     for r in results:
         by_ip.setdefault(r["ip"], []).append(r)
 
-    # پاک کردن تکراری‌ها
+
     keep = {}
     for ip, items in by_ip.items():
         if ip in collected_ips:
-            # قبلاً داشتیم، همه رو بکش
+
             for item in items:
                 kill_inst(Path(item["dir"]))
                 shutil.rmtree(item["dir"], ignore_errors=True)
             print(f"  🔁 {ip} تکراری")
             continue
         keep[ip] = items[0]
-        # بقیه رو بکش
+
         for extra in items[1:]:
             kill_inst(Path(extra["dir"]))
             shutil.rmtree(extra["dir"], ignore_errors=True)
@@ -190,9 +187,6 @@ def warp_hunt_batch(batch_size, start_port, collected_ips):
     return keep
 
 
-# ═══════════════════════════════════════════════════════════
-#  بخش ۲: Public Proxy Collection
-# ═══════════════════════════════════════════════════════════
 async def fetch_proxy_source(session, url):
     try:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=20)) as r:
@@ -247,7 +241,7 @@ async def collect_public_proxies():
     if not all_proxies:
         return []
 
-    # تست موازی
+
     to_test = list(all_proxies)[:2000]
     log(f"⏳ تست {len(to_test)} پروکسی (500 موازی)...")
 
@@ -270,7 +264,7 @@ async def collect_public_proxies():
             by_ip[h["exit_ip"]] += 1
         log(f"🌐 IP یکتا: {len(by_ip)}")
 
-    # ذخیره
+
     PUBLIC_PROXY_FILE.write_text(json.dumps({
         "updated_at": datetime.now().isoformat(),
         "total": len(healthy),
@@ -280,9 +274,6 @@ async def collect_public_proxies():
     return healthy
 
 
-# ═══════════════════════════════════════════════════════════
-#  بخش ۳: Main — Hunt 20 دقیقه‌ای
-# ═══════════════════════════════════════════════════════════
 def main():
     log("═" * 60)
     log(f"🎯 Hunt Full — {DURATION_MINUTES} دقیقه")
@@ -291,18 +282,18 @@ def main():
     start_time = time.time()
     deadline = start_time + DURATION_MINUTES * 60
 
-    # ═══ فاز ۱: WARP Hunting (۱۵ دقیقه) ═══
+
     log("\n═══ فاز ۱: WARP IP Hunting ═══")
 
-    collected_ips = {}  # ip → {port, dir}
+    collected_ips = {}                    
 
-    # IPهای موجود رو نگه‌دار
+
     if STATE_FILE.exists():
         try:
             existing = json.loads(STATE_FILE.read_text()).get("ip_to_ports", {})
             for ip, ports in existing.items():
                 for p in ports:
-                    # چک کن هنوز زنده‌ست
+
                     test_ip = test_socks(p)
                     if test_ip == ip:
                         collected_ips[ip] = {"port": p, "dir": str(POOL_DIR / f"warp_{p}")}
@@ -330,7 +321,7 @@ def main():
             if ip not in collected_ips:
                 collected_ips[ip] = info
 
-        # ذخیره
+
         save_data = {}
         for ip, info in collected_ips.items():
             save_data[ip] = [info["port"]]
@@ -353,7 +344,7 @@ def main():
             log(f"\n🎉 به هدف ({target_ips} IP) رسیدیم!")
             break
 
-        # صبر کوتاه
+
         remaining = deadline - time.time()
         if remaining < 60:
             break
@@ -361,14 +352,14 @@ def main():
         log(f"⏳ صبر {wait:.0f}s قبل از batch بعدی...")
         time.sleep(wait)
 
-    # ═══ فاز ۲: Public Proxy Collection (پس از Hunt) ═══
-    if time.time() < deadline + 600:  # حتی اگه hunt تموم شد، پروکسی‌ها رو بگیر
+
+    if time.time() < deadline + 600:                                           
         try:
             asyncio.run(collect_public_proxies())
         except Exception as e:
             log(f"❌ public proxies: {type(e).__name__}: {e}")
 
-    # ═══ نتیجه نهایی ═══
+
     elapsed = (time.time() - start_time) / 60
     log("\n" + "═" * 60)
     log(f"🎯 نتیجه نهایی (بعد {elapsed:.1f} دقیقه)")

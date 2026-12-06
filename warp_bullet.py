@@ -15,12 +15,12 @@ STATE_FILE = Path("/root/tg_master_bot/proxies/healthy_ports.json")
 MAP_FILE = Path("/root/tg_master_bot/proxies/account_proxy.json")
 LOG_FILE = Path("/root/tg_master_bot/logs/warp_bullet.log")
 
-# ═══ تنظیمات ═══
-MIN_ALIVE = 5             # حداقل instance زنده (نه IP یکتا)
-MIN_UNIQUE = 2            # حداقل IP یکتا
-TARGET_UNIQUE = 7         # هدف IP یکتا
-CHECK_INTERVAL = 15       # هر 15s چک
-NEW_IP_COOLDOWN = 90      # هر 90s تلاش IP جدید
+
+MIN_ALIVE = 5                                               
+MIN_UNIQUE = 2                           
+TARGET_UNIQUE = 7                      
+CHECK_INTERVAL = 15                  
+NEW_IP_COOLDOWN = 90                           
 TEST_TIMEOUT = 4
 FAIL_THRESHOLD = 3
 
@@ -167,7 +167,7 @@ def create_instance(name, ep, port):
 def redistribute(all_alive):
     """توزیع با standby — همه instanceهای زنده در نظر گرفته می‌شن"""
     try:
-        # همه پورت‌های زنده
+
         proxies = []
         for item in all_alive:
             proxies.append({
@@ -197,9 +197,9 @@ def redistribute(all_alive):
 def cycle():
     global _LAST_NEW_ATTEMPT
 
-    # ═══ ۱. rebuild alive از همه instanceها ═══
-    all_alive = []       # [{port, ip, dir}]
-    unique_ips = {}      # ip → [port, ...]
+
+    all_alive = []                          
+    unique_ips = {}                        
     dead = 0
 
     for d in sorted(POOL_DIR.glob("*")):
@@ -212,12 +212,12 @@ def cycle():
         if not port:
             continue
 
-        # process مرده؟ restart
+
         if not is_running(d):
             log(f"  🔄 restart port {port}")
             restart_wp(d)
 
-        # تست
+
         ip = test_proxy(port)
         if ip:
             _FAIL_COUNTS[port] = 0
@@ -232,7 +232,7 @@ def cycle():
                 dead += 1
                 _FAIL_COUNTS[port] = 0
 
-    # ═══ ۲. ساخت instance جدید ═══
+
     now = time.time()
     need_more = (len(all_alive) < MIN_ALIVE) or (len(unique_ips) < TARGET_UNIQUE)
     can_try = now - _LAST_NEW_ATTEMPT >= NEW_IP_COOLDOWN
@@ -265,12 +265,12 @@ def cycle():
                 unique_ips.setdefault(res["ip"], []).append(res["port"])
                 log(f"  ✅ IP جدید: {res['ip']} | یگانه: {len(unique_ips)}")
             else:
-                # ═══ IP تکراری → بکش، نگه ندار ═══
+
                 kill_inst(res["dir"])
                 shutil.rmtree(res["dir"], ignore_errors=True)
                 log(f"  🔁 IP تکراری: {res['ip']} — پاک شد")
 
-    # ═══ ۳. ذخیره state ═══
+
     state = {
         "updated_at": datetime.now().isoformat(),
         "unique_ips": len(unique_ips),
@@ -280,7 +280,7 @@ def cycle():
     }
     STATE_FILE.write_text(json.dumps(state, indent=2))
 
-    # ═══ ۴. redistribute (اگه تغییر کرد) ═══
+
     if dead > 0 or len(all_alive) != getattr(cycle, "_last_count", -1):
         redistribute(all_alive)
         cycle._last_count = len(all_alive)

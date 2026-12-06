@@ -74,7 +74,7 @@ async def main():
     print("  🌐 Proxy Farm v3")
     print("═" * 60)
 
-    # ═══ جمع‌آوری ═══
+
     print(f"\n⏳ جمع‌آوری از {len(SOURCES)} منبع...")
     all_proxies = set()
     async with aiohttp.ClientSession() as session:
@@ -89,7 +89,7 @@ async def main():
     to_test = list(all_proxies)[:MAX_TEST]
     print(f"🎯 تست روی {len(to_test)} proxy | موازی: {CONCURRENCY} | timeout: {TIMEOUT}s")
 
-    # ═══ تست موازی ═══
+
     print(f"\n⏳ شروع تست...")
     sem = asyncio.Semaphore(CONCURRENCY)
     results = []
@@ -110,7 +110,7 @@ async def main():
         await asyncio.gather(*tasks, return_exceptions=True)
         prog.cancel()
 
-    # ═══ گروه‌بندی ═══
+
     by_ip = {}
     for r in results:
         by_ip.setdefault(r["exit_ip"], []).append(r)
@@ -118,7 +118,7 @@ async def main():
     print(f"\n✅ سالم: {len(results)} proxy")
     print(f"🌐 IP یکتا: {len(by_ip)}")
 
-    # ═══ ذخیره ═══
+
     data = {
         "updated_at": datetime.now().isoformat(),
         "total_proxies": len(results),

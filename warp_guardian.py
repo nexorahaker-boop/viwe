@@ -222,7 +222,7 @@ def cycle():
     healthy = {}
     dead = 0
 
-    # ═══ ۱. چک همه instanceها ═══
+
     for d in sorted(POOL_DIR.glob("w_*")) + sorted(POOL_DIR.glob("warp_*")):
         if not d.is_dir():
             continue
@@ -233,12 +233,12 @@ def cycle():
         if not port:
             continue
 
-        # process مرده؟ restart
+
         if not is_running(d):
             log(f"  🔄 restart port {port}")
             restart_instance(d)
 
-        # تست واقعی
+
         ip = test_proxy(port)
         if ip:
             _FAIL_COUNTS[port] = 0
@@ -255,8 +255,8 @@ def cycle():
                 dead += 1
                 _FAIL_COUNTS[port] = 0
 
-    # ═══ ۲. تلاش جدید (اگه کمتر از target) ═══
-    total = len([d for d in POOL_DIR.glob("w_*") if d.is_dir()]) + \
+
+    total = len([d for d in POOL_DIR.glob("w_*") if d.is_dir()]) +\
             len([d for d in POOL_DIR.glob("warp_*") if d.is_dir()])
 
     if len(healthy) < TARGET_UNIQUE and total < 25:
@@ -287,7 +287,7 @@ def cycle():
                 kill_instance(res["dir"])
                 shutil.rmtree(res["dir"], ignore_errors=True)
 
-    # ═══ ۳. ذخیره + redistribute ═══
+
     old_ports = set()
     for ports in current.values():
         old_ports.update(ports)

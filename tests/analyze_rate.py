@@ -18,9 +18,7 @@ print("\n" + "█" * 70)
 print("  🔬 تحلیل خودکار Rate Limit")
 print("█" * 70)
 
-# ═══════════════════════════════════════════════════════════
-# ۱. همه سین‌ها رو بخون
-# ═══════════════════════════════════════════════════════════
+
 rows = conn.execute("""
     SELECT datetime(created_at, 'localtime') as t, message
     FROM debug_log
@@ -45,10 +43,6 @@ for r in rows:
 print(f"\n📊 {len(events)} رویداد سین در لاگ")
 print(f"⏰ از {events[0]['time'].strftime('%H:%M:%S')} تا {events[-1]['time'].strftime('%H:%M:%S')}")
 
-# ═══════════════════════════════════════════════════════════
-# ۲. پیدا کردن «پنجره‌های Rate Limit»
-# ═══════════════════════════════════════════════════════════
-# Rate limit یعنی: از یه نقطه، یه سری پست پی‌درپی همه پایین یا صفر شدن
 
 print("\n" + "═" * 70)
 print("  📉 شناسایی پنجره‌های Rate Limit")
@@ -58,7 +52,7 @@ windows = []
 i = 0
 while i < len(events):
     e = events[i]
-    # شروع پنجره: موفق کم
+
     if e["suc"] <= 5:
         start = i
         while i < len(events) and events[i]["suc"] <= 5:
@@ -84,18 +78,16 @@ else:
         print(f"     ⏱️  طول: {duration:.0f} ثانیه")
         print(f"     📊 میانگین موفق: {w['avg_suc']:.1f}/{events[0]['tot']}")
 
-# ═══════════════════════════════════════════════════════════
-# ۳. «قبل از هر پنجره» چقدر موفق بودیم؟
-# ═══════════════════════════════════════════════════════════
+
 print("\n" + "═" * 70)
 print("  🔍 قبل از هر پنجره Rate Limit — چند پست موفق؟")
 print("═" * 70)
 
 if windows:
     for w in windows:
-        # آخرین پنجره موفق قبل از شروع rate limit
+
         start_idx = next(i for i, e in enumerate(events) if e["time"] == w["start"])
-        # برو عقب تا اولین پست شکست خورده پیدا کنی
+
         j = start_idx - 1
         good_streak = 0
         while j >= 0 and events[j]["suc"] >= 25:
@@ -112,16 +104,14 @@ if windows:
             print(f"     ⏱️  طول: {duration:.0f} ثانیه")
             print(f"     🎯 نتیجه: هر اکانت {good_streak} بار تونست سین بزنه")
 
-# ═══════════════════════════════════════════════════════════
-# ۴. «بعد از پنجره» چقدر طول کشید تا آزاد شه؟
-# ═══════════════════════════════════════════════════════════
+
 print("\n" + "═" * 70)
 print("  ⏰ بعد از هر پنجره — چقدر طول کشید تا آزاد شه؟")
 print("═" * 70)
 
 if windows:
     for w in windows:
-        # اولین پست موفق بعد از پایان پنجره
+
         end_idx = next(i for i, e in enumerate(events) if e["time"] == w["end"])
         j = end_idx + 1
         while j < len(events) and events[j]["suc"] <= 5:
@@ -133,9 +123,7 @@ if windows:
             print(f"     اولین موفق: {events[j]['time'].strftime('%H:%M:%S')} ({events[j]['suc']}/{events[j]['tot']})")
             print(f"     ⏱️  زمان آزادسازی: {recovery:.0f} ثانیه ({recovery/60:.1f} دقیقه)")
 
-# ═══════════════════════════════════════════════════════════
-# ۵. نتیجه‌گیری نهایی
-# ═══════════════════════════════════════════════════════════
+
 print("\n" + "█" * 70)
 print("  🎯 نتیجه‌گیری و پیشنهاد تنظیمات")
 print("█" * 70)
@@ -143,7 +131,7 @@ print("█" * 70)
 total_acc = events[0]["tot"] if events else 30
 
 if windows:
-    # میانگین موفقیت قبل از ریزش
+
     pre_window_counts = []
     for w in windows:
         start_idx = next(i for i, e in enumerate(events) if e["time"] == w["start"])
@@ -154,7 +142,7 @@ if windows:
             j -= 1
         pre_window_counts.append(cnt)
 
-    # میانگین زمان آزادسازی
+
     recovery_times = []
     for w in windows:
         end_idx = next(i for i, e in enumerate(events) if e["time"] == w["end"])
@@ -173,38 +161,30 @@ if windows:
 
     print(f"\n  💡 تنظیمات پیشنهادی:")
 
-    # چرخش: تعداد اکانت لازم
+
     print(f"\n     ┌─────────────────────────────────────────────┐")
     print(f"     │ برای پست‌های پی‌درپی بدون ریزش:              │")
     print(f"     │                                             │")
 
-    # اگه هر اکانت avg_pre سین بزنه قبل از قفل،
-    # و بین هر 3 پست یه گروه استفاده شه:
-    # اگه 30 اکانت → هر گروه 10 اکانت → هر گروه avg_pre پست می‌زنه
 
     for n_posts_per_sec in [1, 2, 5, 10]:
-        # چند ثانیه بین هر پست
+
         sec_between = 1 / n_posts_per_sec
-        # چند اکانت لازم برای هر پست
-        # با 3 گروه: هر گروه هر 3 پست یه بار
-        # با avg_pre=10: هر گروه 10 پست کار می‌کنه، بعد قفل
-        # پس هر گروه در ثانیه: 1/3 پست
-        # هر اکانت در پنجره: avg_pre سین
-        # اکانت لازم: total_posts_in_window / avg_pre
+
 
         print(f"     │  🚀 {n_posts_per_sec} پست/ثانیه:")
-        # اگه هر پست باید X اکانت بزنه
+
         for n_groups in [1, 3, 5, 10]:
             acc_per_group = total_acc // n_groups
-            # هر گروه هر n_groups پست یه بار
-            # پس با avg_pre پست، هر گروه avg_pre * n_groups پست زنده می‌مونه
+
+
             max_posts_ok = avg_pre * n_groups
             print(f"     │     {n_groups} گروه × {acc_per_group} اکانت → {max_posts_ok} پست سالم")
         print(f"     │")
 
     print(f"     └─────────────────────────────────────────────┘")
 
-    # پیشنهاد کلی
+
     print(f"\n  🎯 پیشنهاد کلی:")
     if avg_pre <= 15:
         rec_groups = 5
@@ -220,7 +200,7 @@ if windows:
     print(f"     • {rec_n_acc} اکانت توصیه می‌شه")
     print(f"     • هر گروه هر {rec_groups} پست یه بار استفاده شه")
 
-    # نکته مهم
+
     print(f"\n  ⚠️  نکات حیاتی:")
     print(f"     • بین پست‌های گروه، حداقل {avg_recovery:.0f} ثانیه فاصله باشه")
     print(f"     • اگه پست‌ها خیلی سریع بیاد، خیلی از اکانت‌ها قفل می‌شن")

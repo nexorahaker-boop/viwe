@@ -56,9 +56,9 @@ async def fj_scheduler_loop():
 
     FJ_BOT_USERNAME = "vornixbazarbot"
 
-    await asyncio.sleep(30)  # صبر می‌کنه pool init بشه
+    await asyncio.sleep(30)                            
 
-    batch_index = 0  # ایندکس چرخشی برای انتخاب batch بعدی
+    batch_index = 0                                       
 
     while True:
         try:
@@ -83,8 +83,8 @@ async def fj_scheduler_loop():
                 await asyncio.sleep(interval_sec)
                 continue
 
-            # انتخاب batch چرخشی
-            batch_size = min(batch_size, len(active))      # بیشتر از تعداد اکانت‌ها → یه اکانت دو بار می‌اومد
+
+            batch_size = min(batch_size, len(active))                                                         
             start = batch_index % len(active)
             batch = (active + active)[start: start + batch_size]
             batch_index = (start + batch_size) % len(active)
@@ -144,7 +144,7 @@ async def fj_scheduler_loop():
                                 pending.append({"phone": phone, "channel": ch, "leave_at": leave_at})
                             db.set_setting("fj_pending_leaves", json.dumps(pending))
 
-                    # پاک کردن پیام ارسالی
+
                     try:
                         await client.delete_messages(entity, [sent_msg.id])
                     except Exception:
@@ -170,7 +170,7 @@ async def fj_scheduler_loop():
 
 async def _boot_fixed_channel_listener():
     """بعد از استارت، برای همه کانال‌های ثابت listener راه‌اندازی می‌کنه."""
-    await asyncio.sleep(10)  # صبر می‌کنه pool آماده بشه
+    await asyncio.sleep(10)                             
     try:
         import json
         from models import database as db
@@ -178,7 +178,7 @@ async def _boot_fixed_channel_listener():
 
         channels = _fch_load()
         if not channels:
-            # سازگاری با نسخه قدیمی (تک‌کانال)
+
             old = db.get_setting("fixed_channel", "")
             if old:
                 channels = [{"username": old, "title": old, "reactions": []}]
@@ -271,7 +271,7 @@ async def on_startup():
     spawn(boot_pool_and_listener())
     spawn(_boot_fixed_channel_listener())
 
-    # ━━ ربات فروش شماره مجازی سروش‌پلاس ━━
+
     from splus_sales_bot import start_splus_bot
     spawn(start_splus_bot())
 

@@ -45,13 +45,13 @@ async def _resolve_invite(client, invite_hash: str, timeout: float = 15):
         if chat is not None:
             return chat
 
-    # اکانت عضو نیست → از طریق لینک دعوت عضو میشه و entity واقعی برمی‌گرده
+
     try:
         upd = await asyncio.wait_for(client(ImportChatInviteRequest(invite_hash)), timeout=timeout)
     except Exception as e:
         msg_ = str(e).lower()
         if "already" in msg_ or "participant" in msg_:
-            # عضو هست ولی CheckChatInviteRequest این حالت رو تشخیص نداد → از دیالوگ‌ها پیدا کن
+
             await asyncio.wait_for(client.get_dialogs(limit=200), timeout=90)
             raise ValueError("اکانت از قبل عضوه؛ گروه رو از لیست دیالوگ‌ها پیدا کن")
         raise ValueError(f"عضویت از طریق لینک دعوت ناموفق بود: {str(e)[:150]}")

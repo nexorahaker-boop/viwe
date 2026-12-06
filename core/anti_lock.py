@@ -17,18 +17,18 @@ from models import database as db
 
 class AntiLock:
     def __init__(self):
-        self.recent_views = []  # [(ts, msg_id, views), ...]
+        self.recent_views = []                              
         self.paused = False
         self.pause_until = 0
-        self.pause_duration = 300  # 5 دقیقه شروع
-        self.max_pause = 1800      # حداکثر 30 دقیقه
+        self.pause_duration = 300                
+        self.max_pause = 1800                       
         self.pause_count = 0
         self.last_check = 0
 
     def record(self, msg_id, views):
         """ثبت views پست"""
         self.recent_views.append((_time.time(), msg_id, views))
-        # فقط ۱۰ تای آخر
+
         if len(self.recent_views) > 10:
             self.recent_views = self.recent_views[-10:]
 
@@ -36,9 +36,9 @@ class AntiLock:
         """آیا باید pause بشه؟"""
         if len(self.recent_views) < 3:
             return False
-        # ۳ پست آخر
+
         last3 = self.recent_views[-3:]
-        # اگه همه < 3
+
         if all(v < 3 for _, _, v in last3):
             return True
         return False
@@ -53,7 +53,7 @@ class AntiLock:
         """Pause listener"""
         self.paused = True
         self.pause_count += 1
-        # هر بار دو برابر
+
         self.pause_duration = min(self.pause_duration * 2, self.max_pause)
         self.pause_until = _time.time() + self.pause_duration
         db.debug_log("anti_lock", "pause", "WARN",
@@ -62,9 +62,9 @@ class AntiLock:
     def resume(self):
         """Resume listener"""
         self.paused = False
-        # نصف کردن pause duration بعد از resume موفق
+
         self.pause_duration = max(self.pause_duration // 2, 300)
-        # پاک کردن history
+
         self.recent_views = []
         db.debug_log("anti_lock", "resume", "OK",
                      f"resumed | next pause: {self.pause_duration}s")

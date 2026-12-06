@@ -27,7 +27,7 @@ async def test_one(phone, target, msg_id):
             await c.disconnect()
             return phone, "NOT_AUTH", ""
 
-        # get_entity با username
+
         try:
             ent = await asyncio.wait_for(
                 c.get_entity(target), timeout=10)
@@ -35,7 +35,7 @@ async def test_one(phone, target, msg_id):
             await c.disconnect()
             return phone, f"ENT_ERR", f"{type(e).__name__}: {str(e)[:60]}"
 
-        # view با entity
+
         try:
             r = await asyncio.wait_for(
                 c(functions.messages.GetMessagesViewsRequest(
@@ -68,7 +68,7 @@ async def main():
     accounts = db.get_all_accounts()
     target = Config.TARGET_CHANNEL_USERNAME or Config.TARGET_CHANNEL_ID
 
-    # یه اکانت برای پیدا کردن آخرین پیام
+
     admin_ss = db.get_session(accounts[0]["phone"])
     c = make_client(admin_ss)
     await c.connect()
@@ -77,7 +77,7 @@ async def main():
     msg_id = msgs[0].id
     print(f"\n📩 پیام تست: ID={msg_id}")
 
-    # views قبل
+
     try:
         r = await c(functions.messages.GetMessagesViewsRequest(
             peer=ch, id=[msg_id], increment=False))
@@ -89,7 +89,7 @@ async def main():
 
     await c.disconnect()
 
-    # ═══ تست با ۱۰ اکانت ═══
+
     sample = accounts[:10]
     print(f"\n⏳ تست با {len(sample)} اکانت...")
 
@@ -100,7 +100,7 @@ async def main():
         emoji = "✅" if r[1] == "OK" else "❌"
         print(f"  {emoji} {r[0]}: {r[1]} | {r[2]}")
 
-    # شمارش
+
     print("\n" + "═" * 70)
     print("📊 خلاصه:")
     print("═" * 70)
@@ -108,7 +108,7 @@ async def main():
     for status, n in counts.most_common():
         print(f"  {status}: {n}")
 
-    # ═══ views بعد (با ۵ ثانیه صبر) ═══
+
     print(f"\n⏳ صبر ۵ ثانیه...")
     await asyncio.sleep(5)
 

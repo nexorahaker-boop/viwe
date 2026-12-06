@@ -15,11 +15,11 @@ STATE_FILE = Path("/root/tg_master_bot/proxies/healthy_ports.json")
 LOG_FILE = Path("/root/tg_master_bot/logs/warp_master.log")
 MAP_FILE = Path("/root/tg_master_bot/proxies/account_proxy.json")
 
-# ═══ تنظیمات ═══
+
 TARGET_IPS = 5
 CHECK_INTERVAL = 20
-NEW_IP_COOLDOWN = 300       # 5 دقیقه بین تلاش‌ها
-REGISTER_DELAY = 2          # صبر بین register
+NEW_IP_COOLDOWN = 300                            
+REGISTER_DELAY = 2                            
 FAIL_THRESHOLD = 4
 TEST_TIMEOUT = 6
 
@@ -95,7 +95,7 @@ def start_wireproxy(d):
         return False
     try:
         pf = d / "wireproxy.pid"
-        # اگه process زنده‌ست، بکش
+
         if is_running(d):
             try:
                 os.kill(int(pf.read_text()), 9)
@@ -128,7 +128,7 @@ def create_fresh_instance(port, endpoint):
     """ساخت instance با register کاملاً جدید (بدون account قبلی)"""
     d = POOL_DIR / f"w_{port}"
     if d.exists():
-        # ═══ قبل از پاک کردن، process رو بکش ═══
+
         kill_instance(d)
         shutil.rmtree(d, ignore_errors=True)
 
@@ -137,14 +137,14 @@ def create_fresh_instance(port, endpoint):
     try:
         time.sleep(random.uniform(1, 3))
 
-        # ═══ ۱. register (فایل‌ها رو نپاک کن، wgcf خودش fresh می‌سازه) ═══
+
         r = subprocess.run(["wgcf", "register", "--accept-tos"],
                            cwd=d, capture_output=True, timeout=30)
         if r.returncode != 0:
             shutil.rmtree(d, ignore_errors=True)
             return None
 
-        # ═══ ۲. generate ═══
+
         r = subprocess.run(["wgcf", "generate"], cwd=d,
                            capture_output=True, timeout=30)
         if r.returncode != 0:
@@ -156,18 +156,18 @@ def create_fresh_instance(port, endpoint):
             shutil.rmtree(d, ignore_errors=True)
             return None
 
-        # ═══ ۳. endpoint ═══
+
         txt = profile.read_text()
         txt = re.sub(r'^Endpoint = .*$', f'Endpoint = {endpoint}', txt, flags=re.MULTILINE)
         if "PersistentKeepalive" not in txt:
             txt += "\nPersistentKeepalive = 25\n"
         profile.write_text(txt)
 
-        # ═══ ۴. wireproxy config ═══
+
         (d / "wireproxy.conf").write_text(
             f"WGConfig = {profile}\n\n[Socks5]\nBindAddress = 127.0.0.1:{port}\n")
 
-        # ═══ ۵. اجرا ═══
+
         lf = open(d / "wireproxy.log", "w")
         p = subprocess.Popen(["wireproxy", "--config", "wireproxy.conf"],
                              cwd=d, stdout=lf, stderr=subprocess.STDOUT)
@@ -175,7 +175,7 @@ def create_fresh_instance(port, endpoint):
 
         time.sleep(8)
 
-        # ═══ ۶. تست (3 تلاش) ═══
+
         for attempt in range(3):
             ip = test_proxy(port, timeout=10)
             if ip:
@@ -260,7 +260,7 @@ def redistribute():
 def cycle():
     global _LAST_NEW_ATTEMPT
 
-    # ═══ ۱. rebuild healthy از همه instanceهای زنده ═══
+
     healthy = {}
     dead = 0
 
@@ -274,12 +274,12 @@ def cycle():
         if not port:
             continue
 
-        # ═══ ۱a. process زنده‌ست؟ اگه نه restart ═══
+
         if not is_running(d):
             log(f"  🔄 restart port {port}")
             start_wireproxy(d)
 
-        # ═══ ۱b. تست واقعی ═══
+
         ip = test_proxy(port)
         if ip:
             _FAIL_COUNTS[port] = 0
@@ -296,7 +296,7 @@ def cycle():
                 dead += 1
                 _FAIL_COUNTS[port] = 0
 
-    # ═══ ۲. تلاش IP جدید ═══
+
     now = time.time()
     total = len([d for d in POOL_DIR.glob("w_*") if d.is_dir()])
 
@@ -305,7 +305,7 @@ def cycle():
 
         _LAST_NEW_ATTEMPT = now
 
-        # پورت آزاد
+
         used = set()
         for d in POOL_DIR.glob("w_*"):
             c = d / "wireproxy.conf"
@@ -329,12 +329,12 @@ def cycle():
             else:
                 log(f"  🔁 تکراری {res['ip']}")
 
-    # ═══ ۳. ذخیره ═══
+
     old_ips = set(load_state().get("ip_to_ports", {}).keys())
     save_state(healthy)
     new_ips = set(healthy.keys())
 
-    # ═══ ۴. redistribute اگه تغییر کرد ═══
+
     if old_ips != new_ips or dead > 0:
         redistribute()
 

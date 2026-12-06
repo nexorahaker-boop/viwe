@@ -15,9 +15,6 @@ print("█" * 75)
 print(f"  🎭 شبیه‌سازی کامل کاربر — {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
 print("█" * 75)
 
-# ═══════════════════════════════════════════════════════════
-# Mock Objects
-# ═══════════════════════════════════════════════════════════
 
 class FakeChat:
     def __init__(self, uid): self.id = uid
@@ -97,10 +94,6 @@ class FakeState:
         self.current_state = None
 
 
-# ═══════════════════════════════════════════════════════════
-# Test Framework
-# ═══════════════════════════════════════════════════════════
-
 results = {"passed": 0, "failed": 0, "skipped": 0, "details": []}
 
 
@@ -138,12 +131,8 @@ async def test_call(name, coro, expect_response=True):
         return False
 
 
-# ═══════════════════════════════════════════════════════════
-# Start
-# ═══════════════════════════════════════════════════════════
-
 async def main():
-    # import
+
     try:
         from bot import handlers
         from bot.keyboards import (
@@ -161,9 +150,9 @@ async def main():
 
     db.init_db()
 
-    # ═══════════════════════════════════════════════════════════
+
     header("📱 ۱. تست Reply Menu (منوی اصلی)")
-    # ═══════════════════════════════════════════════════════════
+
 
     buttons = {
         "➕ افزودن اکانت": handlers._add_account_start,
@@ -194,9 +183,9 @@ async def main():
         except Exception as e:
             fail(f"دکمه {btn_text}", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("📋 ۲. تست Commands")
-    # ═══════════════════════════════════════════════════════════
+
 
     for cmd_name, fn in [
         ("/start", handlers.cmd_start),
@@ -209,9 +198,9 @@ async def main():
         except Exception as e:
             fail(cmd_name, f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("🔘 ۳. تست Inline Callbacks — وضعیت")
-    # ═══════════════════════════════════════════════════════════
+
 
     for cb_data in ["status:online", "status:idle", "status:error", "status:flood", "status:all", "status:refresh"]:
         cb = FakeCallback(data=cb_data)
@@ -221,9 +210,9 @@ async def main():
         except Exception as e:
             fail(f"callback {cb_data}", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("🔘 ۴. تست Inline Callbacks — آمار")
-    # ═══════════════════════════════════════════════════════════
+
 
     for cb_data in ["stats:general", "stats:daily", "stats:warp", "stats:shift", "stats:chart"]:
         cb = FakeCallback(data=cb_data)
@@ -233,9 +222,9 @@ async def main():
         except Exception as e:
             fail(f"callback {cb_data}", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("🔘 ۵. تست Inline Callbacks — کانال")
-    # ═══════════════════════════════════════════════════════════
+
 
     for cb_data in ["ch:info"]:
         cb = FakeCallback(data=cb_data)
@@ -245,9 +234,9 @@ async def main():
         except Exception as e:
             fail(f"callback {cb_data}", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("🔘 ۶. تست Inline Callbacks — تنظیمات")
-    # ═══════════════════════════════════════════════════════════
+
 
     for cb_data in ["set:shift", "set:active", "set:guardian", "set:backup", "set:warp"]:
         cb = FakeCallback(data=cb_data)
@@ -257,9 +246,9 @@ async def main():
         except Exception as e:
             fail(f"callback {cb_data}", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("🔘 ۷. تست Inline Callbacks — اکانت‌ها")
-    # ═══════════════════════════════════════════════════════════
+
 
     state = FakeState()
     for cb_data in ["acc:list:0", "acc:add", "acc:rotate", "acc:cleanup", "acc:backup", "acc:noop"]:
@@ -270,17 +259,17 @@ async def main():
         except Exception as e:
             fail(f"callback {cb_data}", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("🎬 ۸. تست دکمه توقف/روشن ویو")
-    # ═══════════════════════════════════════════════════════════
+
 
     from core.listener import set_view_paused, is_view_paused
 
-    # اولیه
+
     initial = is_view_paused()
     ok(f"وضعیت اولیه", f"paused = {initial}")
 
-    # توقف
+
     state = FakeState()
     cb = FakeCallback(data="view:pause")
     try:
@@ -293,7 +282,7 @@ async def main():
     except Exception as e:
         fail("view:pause", f"{type(e).__name__}: {e}")
 
-    # روشن
+
     cb = FakeCallback(data="view:resume")
     try:
         await handlers.cb_view_toggle(cb, state)
@@ -305,13 +294,13 @@ async def main():
     except Exception as e:
         fail("view:resume", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("➕ ۹. تست FSM افزودن اکانت — مرحله به مرحله")
-    # ═══════════════════════════════════════════════════════════
+
 
     state = FakeState()
 
-    # مرحله ۱: شروع
+
     msg = FakeMessage(text="➕ افزودن اکانت")
     try:
         await handlers._add_account_start(msg, state)
@@ -322,7 +311,7 @@ async def main():
     except Exception as e:
         fail("FSM مرحله ۱: شروع", f"{type(e).__name__}: {e}")
 
-    # مرحله ۲: شماره نامعتبر
+
     msg = FakeMessage(text="1234")
     try:
         await handlers.add_phone(msg, state)
@@ -333,7 +322,7 @@ async def main():
     except Exception as e:
         fail("FSM مرحله ۲: شماره نامعتبر", f"{type(e).__name__}: {e}")
 
-    # مرحله ۳: شماره تکراری (اگه وجود داره)
+
     accounts = db.get_all_accounts()
     if accounts:
         existing_phone = accounts[0]["phone"]
@@ -347,9 +336,9 @@ async def main():
         except Exception as e:
             fail("FSM مرحله ۳: شماره تکراری", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("🛑 ۱۰. تست Cancel افزودن اکانت")
-    # ═══════════════════════════════════════════════════════════
+
 
     state = FakeState()
     cb = FakeCallback(data="add:cancel")
@@ -359,9 +348,9 @@ async def main():
     except Exception as e:
         fail("add:cancel", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("🛡️ ۱۱. تست غیر ادمین (access control)")
-    # ═══════════════════════════════════════════════════════════
+
 
     non_admin_id = 999999999
     msg = FakeMessage(text="/start", uid=non_admin_id)
@@ -374,16 +363,16 @@ async def main():
     except Exception as e:
         fail("غیر ادمین /start", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("📊 ۱۲. تست دیتابیس و سشن‌ها")
-    # ═══════════════════════════════════════════════════════════
+
 
     try:
         accounts = db.get_all_accounts()
         ok(f"خواندن {len(accounts)} اکانت")
 
         if accounts:
-            # تست get_session
+
             ss = db.get_session(accounts[0]["phone"])
             if ss and len(ss) > 100:
                 ok("decrypt سشن", f"طول: {len(ss)} کاراکتر")
@@ -392,9 +381,9 @@ async def main():
     except Exception as e:
         fail("دیتابیس", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("🔧 ۱۳. تست Engine و WARP")
-    # ═══════════════════════════════════════════════════════════
+
 
     try:
         from core.engine import make_client, instant_view, health_check
@@ -409,9 +398,9 @@ async def main():
     except Exception as e:
         fail("warp_pool", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("🩺 ۱۴. تست Pool و Watchdog")
-    # ═══════════════════════════════════════════════════════════
+
 
     try:
         from core.pool import POOL
@@ -438,9 +427,9 @@ async def main():
     except Exception as e:
         fail("import session_lock", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("💾 ۱۵. تست بکاپ")
-    # ═══════════════════════════════════════════════════════════
+
 
     try:
         from core.backup import create_backup, BACKUP_DIR
@@ -453,9 +442,9 @@ async def main():
     except Exception as e:
         fail("بکاپ", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("⏰ ۱۶. تست Scheduler")
-    # ═══════════════════════════════════════════════════════════
+
 
     try:
         from core.scheduler import AccountScheduler
@@ -465,9 +454,9 @@ async def main():
     except Exception as e:
         fail("scheduler", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
+
     header("🎨 ۱۷. تست Keyboards")
-    # ═══════════════════════════════════════════════════════════
+
 
     for kb_name, kb in [
         ("main_menu", main_menu),
@@ -484,9 +473,6 @@ async def main():
         except Exception as e:
             fail(f"keyboard {kb_name}", f"{type(e).__name__}: {e}")
 
-    # ═══════════════════════════════════════════════════════════
-    # گزارش نهایی
-    # ═══════════════════════════════════════════════════════════
 
     print()
     print("█" * 75)

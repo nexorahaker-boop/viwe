@@ -6,7 +6,6 @@ from aiogram.types import (
 from aiogram.utils.keyboard import ReplyKeyboardBuilder, InlineKeyboardBuilder
 
 
-
 def main_menu() -> ReplyKeyboardMarkup:
     b = ReplyKeyboardBuilder()
     b.row(KeyboardButton(text="➕ افزودن اکانت"),   KeyboardButton(text="📊 وضعیت زنده"))
@@ -69,7 +68,7 @@ def fixed_channels_list_menu(channels: list[dict]) -> InlineKeyboardMarkup:
     for ch in channels:
         slug = ch["username"]
         title = ch.get("title", slug)
-        # ردیف: نام کانال (اجرا) + دکمه حذف
+
         b.row(
             InlineKeyboardButton(
                 text=f"▶️ {title}",
@@ -94,8 +93,6 @@ def fixed_channel_actions_menu(channel_username: str) -> InlineKeyboardMarkup:
     b.adjust(1)
     return b.as_markup()
 
-
-# ── جوین توی جوین اجباری ──────────────────────────────────────────────────────
 
 def forced_join_menu(enabled: bool) -> InlineKeyboardMarkup:
     """منوی اصلی جوین توی جوین اجباری"""
@@ -209,12 +206,12 @@ def smart_scheduler_menu(mode: str) -> InlineKeyboardMarkup:
     """منوی مدیریت شیفت هوشمند"""
     b = InlineKeyboardBuilder()
     if mode == "auto":
-        # حالت خودکار — فقط سه دکمه ضروری
+
         b.button(text="📊 آمار یادگیری",        callback_data="sched:stats")
         b.button(text="🔧 رفتن به حالت دستی",   callback_data="sched:set_manual")
         b.button(text="🗑 ریست یادگیری",         callback_data="sched:reset_learning")
     else:
-        # حالت دستی — یه دکمه فعال‌سازی
+
         b.button(text="🤖 فعال کردن حالت خودکار", callback_data="sched:set_auto")
     b.button(text="🔙 برگشت به تنظیمات",        callback_data="menu:settings")
     b.adjust(1)

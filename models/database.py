@@ -10,7 +10,7 @@ from supabase import create_client, Client
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import Config
 
-# ── Supabase singleton ────────────────────────────────────────
+
 _supabase: Client | None = None
 
 def _get_client() -> Client:
@@ -64,7 +64,6 @@ def _supabase_call(fn, *args, retries: int = 2, **kwargs):
         raise last_err
 
 
-# ── رمزنگاری session ──────────────────────────────────────────
 def _get_fernet() -> Fernet:
     kb = hashlib.sha256(Config.ENCRYPTION_KEY.encode()).digest()
     return Fernet(base64.urlsafe_b64encode(kb))
@@ -78,22 +77,21 @@ def decrypt(t: str) -> str:
     return FERNET.decrypt(t.encode()).decode()
 
 
-# ── init_db ───────────────────────────────────────────────────
 def init_db():
     """جداول از قبل در Supabase ساخته شدن — فقط مقادیر پیش‌فرض رو ست می‌کنه."""
     sb = _get_client()
     defaults = {
         "target_group_id":   str(Config.TARGET_GROUP_ID),
-        "target_group_id_2": "",                          # گروه دوم — پیش‌فرض خالی
+        "target_group_id_2": "",                                                   
         "shift_min_sec":     str(Config.SHIFT_MIN_SEC),
         "shift_max_sec":     str(Config.SHIFT_MAX_SEC),
         "active_shift":      "1",
         "auto_view_enabled": "1",
-        # ── جوین توی جوین اجباری ──
-        "fj_enabled":        "0",   # خاموش پیش‌فرض
-        "fj_leave_days":     "1",   # ۱ روز تا ترک
-        "fj_acc_count":      "0",   # 0 = همه اکانت‌ها
-        "fj_pending_leaves": "[]",  # صف ترک خودکار (JSON)
+
+        "fj_enabled":        "0",                  
+        "fj_leave_days":     "1",                 
+        "fj_acc_count":      "0",                     
+        "fj_pending_leaves": "[]",                        
     }
     for key, value in defaults.items():
         sb.table("settings").upsert(
@@ -103,7 +101,6 @@ def init_db():
     print("✅ Supabase آماده شد")
 
 
-# ── migrate: شیفت A/B/C/D → 1/2/3/4 ─────────────────────────
 def migrate_shifts():
     """هر اکانتی که شیفتش 1..4 نیست (A/B/C/D قدیمی یا خالی) رو بین ۴ شیفت متعادل پخش می‌کنه."""
     sb = _get_client()
@@ -131,11 +128,10 @@ def set_status_bulk(phones: list, status: str, only_from=("online", "idle")):
     sb = _get_client()
     for i in range(0, len(phones), 100):
         chunk = phones[i:i + 100]
-        sb.table("accounts").update({"status": status}) \
+        sb.table("accounts").update({"status": status})\
           .in_("phone", chunk).in_("status", list(only_from)).execute()
 
 
-# ── Settings helpers ──────────────────────────────────────────
 def get_setting(key: str, default=None):
     sb = _get_client()
     res = sb.table("settings").select("value").eq("key", key).limit(1).execute()
@@ -155,7 +151,6 @@ def get_all_settings() -> dict:
     return {r["key"]: r["value"] for r in res.data}
 
 
-# ── Group ref: یوزرنیم یا آیدی عددی، منبع واحد ────────────────
 import re as _re
 _USERNAME_RE = _re.compile(r"^[A-Za-z][A-Za-z0-9_]{3,31}$")
 _FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
@@ -185,14 +180,14 @@ def parse_group_ref(raw):
     if m:
         return int(f"-100{m.group(1)}")
 
-    # لینک دعوت خصوصی: t.me/+HASH یا t.me/joinchat/HASH
+
     m = _re.match(r"^(?:https?://)?(?:www\.)?(?:t|telegram)\.me/\+([A-Za-z0-9_\-]+)/?$", s, _re.I)
     if m:
         return f"invite:{m.group(1)}"
     m = _re.match(r"^(?:https?://)?(?:www\.)?(?:t|telegram)\.me/joinchat/([A-Za-z0-9_\-]+)/?$", s, _re.I)
     if m:
         return f"invite:{m.group(1)}"
-    # خود هش خام هم قبول (مثلاً از پیام فوروارد یا کپی‌شده)، ولی فقط وقتی یوزرنیم معتبر نیست
+
     if s.startswith("+") and _INVITE_HASH_RE.match(s[1:]):
         return f"invite:{s[1:]}"
 
@@ -226,7 +221,7 @@ def get_target_group():
     return ref
 
 
-get_target_group_id = get_target_group      # سازگاری با کدهای قبلی
+get_target_group_id = get_target_group                             
 
 
 def get_target_groups() -> list:
@@ -278,7 +273,6 @@ def _fetch_all(table: str, columns: str = "*", order: str | None = None, page: i
         start += page
 
 
-# ── Account helpers ───────────────────────────────────────────
 def add_account(phone: str, ss: str, pp: int | None = None, added_by: int | None = None) -> int:
     """added_by: آیدی عددی ادمینی که این اکانت رو اضافه کرده — برای بکاپ‌گیری تفکیکی."""
     sb = _get_client()
@@ -288,8 +282,7 @@ def add_account(phone: str, ss: str, pp: int | None = None, added_by: int | None
     except Exception:
         _ns = 4
 
-    # اکانت جدید میره توی کم‌جمعیت‌ترین شیفت (با حذف/اضافه شدن‌ها هم متعادل می‌مونه؛
-    # فرمول count % n بعد از حذف اکانت شیفت‌ها رو نامتعادل می‌کرد)
+
     loads = {str(i): 0 for i in range(1, _ns + 1)}
     for r in _fetch_all("accounts", "shift"):
         k = str(r.get("shift") or "")
@@ -307,7 +300,7 @@ def add_account(phone: str, ss: str, pp: int | None = None, added_by: int | None
     try:
         res = sb.table("accounts").insert(payload).execute()
     except Exception as e:
-        # اگه ستون added_by هنوز توی جدول ساخته نشده باشه (مایگریشن نخورده)
+
         if "added_by" in str(e):
             payload.pop("added_by", None)
             res = sb.table("accounts").insert(payload).execute()
@@ -346,7 +339,7 @@ def get_account(phone: str) -> dict | None:
 
 
 def get_all_accounts() -> list[dict]:
-    # اکانت‌های بدون session رو حذف کن — نه بلاک‌لیست، فقط از pool بیرون نگه‌دار
+
     return [r for r in _fetch_all("accounts", "*", order="id") if r.get("session_encrypted")]
 
 
@@ -367,10 +360,10 @@ def update_account_status(phone: str, status: str, error: str | None = None, unt
 def update_account_shift(phone: str, shift: str):
     def _do():
         sb = _get_client()
-        # فقط اکانت‌هایی که session دارن آپدیت بشن — جلوگیری از NOT NULL constraint error
-        sb.table("accounts").update({"shift": shift}) \
-          .eq("phone", phone) \
-          .not_.is_("session_encrypted", "null") \
+
+        sb.table("accounts").update({"shift": shift})\
+          .eq("phone", phone)\
+          .not_.is_("session_encrypted", "null")\
           .execute()
     _supabase_call(_do)
 
@@ -387,7 +380,6 @@ def delete_account(phone: str):
     _supabase_call(_do)
 
 
-# ── خطاهای مرگبار Telethon — اکانت باید کلاً پاک بشه ─────────
 FATAL_SESSION_ERRORS: tuple = (
     "AuthKeyError",
     "SessionRevokedError",
@@ -415,24 +407,24 @@ def purge_account(phone: str, reason: str = "") -> bool:
     if not get_account(phone):
         return False
 
-    # ── حذف از pool زنده (اگه pool در حافظه باشه) ──
+
     try:
         import sys as _sys
         mod = _sys.modules.get("core.pool")
         pool = getattr(mod, "POOL", None) if mod else None
         if pool is not None:
-            # همه ردپاهای اکانت از pool پاک میشن
+
             import asyncio as _aio
             try:
                 loop = _aio.get_running_loop()
                 loop.create_task(_async_pool_drop(pool, phone))
             except RuntimeError:
-                # خارج از event loop — sync drop
+
                 _sync_pool_drop(pool, phone)
     except Exception as _pe:
         debug_log("purge", "pool_drop", "WARN", f"{phone}: {_pe}")
 
-    # ── حذف از دیتابیس ──
+
     delete_account(phone)
     debug_log("purge", "purge_account", "PURGED",
               f"{phone} حذف شد — {reason[:200]}")
@@ -449,12 +441,12 @@ def _sync_pool_drop(pool, phone: str):
     for v in pool.shifts.values():
         if phone in v:
             v.remove(phone)
-    pool.clients.pop(phone, None)   # بدون disconnect — در sync context
+    pool.clients.pop(phone, None)                                      
 
 
 async def _async_pool_drop(pool, phone: str):
     """حذف async از pool با disconnect کامل."""
-    await pool.drop(phone)          # disconnect + clients.pop
+    await pool.drop(phone)                                    
     async with pool.lock:
         pool.blacklist.discard(phone)
         pool.errors.pop(phone, None)
@@ -474,7 +466,6 @@ def count_by_status() -> dict:
     return counts
 
 
-# ── Debug log (در thread جدا، حلقه‌ی asyncio رو قفل نمی‌کنه) ───
 import threading as _threading
 import queue as _queue
 
@@ -484,7 +475,7 @@ _log_lock = _threading.Lock()
 
 
 def _log_worker():
-    sb = create_client(Config.SUPABASE_URL, Config.SUPABASE_KEY)   # کلاینت جدا برای thread
+    sb = create_client(Config.SUPABASE_URL, Config.SUPABASE_KEY)                           
     while True:
         row = _LOGQ.get()
         try:
@@ -506,7 +497,6 @@ def debug_log(module: str, step: str, status: str, message: str = ""):
         pass
 
 
-# ── Supabase stats helpers (جایگزین raw SQL) ─────────────────
 def count_debug_log_since(step: str, hours: int = 24) -> int:
     """تعداد رکوردهای debug_log در N ساعت گذشته"""
     from datetime import datetime, timedelta, timezone
@@ -522,7 +512,7 @@ def chart_reads_last_12h() -> list[dict]:
     since = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
     sb = _get_client()
     res = sb.table("debug_log").select("created_at").eq("step", "read_done").eq("status", "RESULT").gte("created_at", since).execute()
-    # group by hour in Python
+
     counts: dict = {}
     for row in res.data:
         h = str(row["created_at"])[11:13]
@@ -530,7 +520,6 @@ def chart_reads_last_12h() -> list[dict]:
     return [{"h": h, "ok": c} for h, c in sorted(counts.items())]
 
 
-# ── stub برای compatibility — get_conn حذف شده ───────────────
 def get_conn():
     raise RuntimeError(
         "get_conn() در نسخه Supabase وجود نداره. "

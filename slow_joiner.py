@@ -20,10 +20,10 @@ from telethon.errors import (
     UserBannedInChannelError,
 )
 
-# ─── ثابت‌های پایه ────────────────────────────────────────────
-TARGET_USERNAME      = "vornixbazarbot"   # آیدی ربات/کانال هدف
-DEFAULT_INTERVAL_MIN = 10                  # پیش‌فرض اگه DB خالی باشه (دقیقه)
-DEFAULT_BATCH_SIZE   = 5                   # پیش‌فرض اگه DB خالی باشه
+
+TARGET_USERNAME      = "vornixbazarbot"                        
+DEFAULT_INTERVAL_MIN = 10                                                    
+DEFAULT_BATCH_SIZE   = 5                                             
 
 STATE_FILE = Path("/root/tg_master_bot/proxies/join_state.json")
 LOG_FILE   = Path("/root/tg_master_bot/logs/slow_joiner.log")
@@ -200,7 +200,7 @@ async def main():
     while True:
         cycle += 1
 
-        # هر دور تنظیمات رو دوباره از DB بخون (قابل تغییر در حین اجرا)
+
         interval_sec = get_interval_sec()
         batch_size   = get_batch_size()
         total        = len(db.get_all_accounts())

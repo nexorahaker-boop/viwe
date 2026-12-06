@@ -10,14 +10,14 @@ from models import database as db
 _STATE = {
     "current_shift":        1,
     "next_swap_at":         None,
-    "swap_count":           0,      # تعداد چرخش‌های خودکار موفق
-    "manual_swap_count":    0,      # تعداد چرخش‌های دستی موفق
-    "total_swap_count":     0,      # جمع کل (خودکار + دستی)
+    "swap_count":           0,                                  
+    "manual_swap_count":    0,                                
+    "total_swap_count":     0,                              
     "last_interval":        0,
-    "last_swap_at":         None,   # زمان آخرین چرخش
-    "last_activate_result": None,   # نتیجه آخرین activate_shift
-    # وقتی rotate_now صدا زده میشه این flag رو true میکنه
-    # تا rotation_loop بدونه که شیفت قبلاً چرخیده و دوباره نچرخونه
+    "last_swap_at":         None,                    
+    "last_activate_result": None,                               
+
+
     "_manual_rotated":      False,
 }
 
@@ -50,7 +50,6 @@ class AccountScheduler:
         self._running = False
         self._task    = None
 
-    # ── read-only views into global state ──────────────────────────────────
 
     @property
     def _current_shift(self):
@@ -61,7 +60,6 @@ class AccountScheduler:
     def _next_swap_at(self):
         return _STATE["next_swap_at"]
 
-    # ── scheduling helpers ─────────────────────────────────────────────────
 
     def _schedule_next(self):
         mn, mx = _get_shift_range()
@@ -79,7 +77,6 @@ class AccountScheduler:
             "at":        datetime.utcnow().strftime("%H:%M:%S"),
         }
 
-    # ── main loop ──────────────────────────────────────────────────────────
 
     async def rotation_loop(self):
         from core.pool import POOL
@@ -97,7 +94,7 @@ class AccountScheduler:
                     await asyncio.sleep(min(remaining, 3))
                     continue
 
-                # ── اگه rotate_now قبلاً manual چرخوند، فقط زمان‌بندی reset کن ──
+
                 if _STATE["_manual_rotated"]:
                     _STATE["_manual_rotated"] = False
                     interval = self._schedule_next()
@@ -105,10 +102,10 @@ class AccountScheduler:
                                  f"manual rotation detected, rescheduled +{interval}s")
                     continue
 
-                # ── چرخش خودکار ──────────────────────────────────────────
+
                 old = POOL.active_shift
 
-                # اگه num_shifts == 1 یا active_shift == 0، چرخشی نیست
+
                 if POOL.num_shifts <= 1 or old == 0:
                     interval = self._schedule_next()
                     db.debug_log("scheduler", "no_cycle", "SKIP",
@@ -141,7 +138,6 @@ class AccountScheduler:
 
         self._running = False
 
-    # ── manual rotation (from bot handlers) ───────────────────────────────
 
     async def rotate_now(self):
         """چرخش دستی فوری — به loop اطلاع میده که دوباره نچرخونه."""
@@ -149,15 +145,15 @@ class AccountScheduler:
         old = POOL.active_shift
 
         if POOL.num_shifts <= 1 or old == 0:
-            return old  # چیزی برای چرخوندن نیست
+            return old                          
 
         new = POOL.swap_cycle()
         _STATE["manual_swap_count"] += 1
         _STATE["total_swap_count"]  += 1
         _STATE["last_swap_at"]       = datetime.utcnow().strftime("%H:%M:%S")
-        # به loop بگو که قبلاً چرخیده — فقط زمان‌بندی reset میشه
+
         _STATE["_manual_rotated"] = True
-        # زمان بعدی رو هم از همین لحظه دوباره بچین
+
         self._schedule_next()
 
         db.debug_log("scheduler", "rotate_now", "OK",
@@ -174,12 +170,11 @@ class AccountScheduler:
 
         return new
 
-    # ── lifecycle ──────────────────────────────────────────────────────────
 
     def start(self):
         """باید روی event loop اجرا بشه (بعد از asyncio.run شروع میشه)"""
         if self._running:
-            return  # جلوگیری از دوبار start
+            return                          
         try:
             loop = asyncio.get_running_loop()
             self._task = loop.create_task(self.rotation_loop())

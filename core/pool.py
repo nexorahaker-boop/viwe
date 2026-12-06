@@ -32,14 +32,14 @@ class ClientPool:
         self.all_phones = []
         self.num_shifts = self._load_num_shifts()
         self.shifts = {i: [] for i in range(1, self.num_shifts + 1)}
-        self.active_shift = 1   # 0 = همه شیفت‌ها با هم
+        self.active_shift = 1                          
         self.lock = asyncio.Lock()
         self._initialized = False
-        self.blacklist = set()          # فقط اکانت‌های بدون session
-        self.errors = {}                # phone -> آخرین دلیل شکست اتصال
-        self._retry_after = {}          # phone -> زمانی که اجازه تلاش مجدد داریم
+        self.blacklist = set()                                      
+        self.errors = {}                                                
+        self._retry_after = {}                                                   
         self._bg = set()
-        self.ready = asyncio.Event()    # بعد از پایان init ست میشه
+        self.ready = asyncio.Event()                               
 
     @staticmethod
     def _load_num_shifts() -> int:
@@ -57,10 +57,10 @@ class ClientPool:
         n = max(1, min(n, 20))
         self.num_shifts = n
         db.set_setting("num_shifts", n)
-        # buckets جدید بساز — اکانت‌های اضافه رو به کم‌جمعیت‌ترین شیفت بده
+
         new_buckets = {i: [] for i in range(1, n + 1)}
         for phone in self.all_phones:
-            # پیدا کردن شیفت قبلی از self.shifts
+
             old_shift = None
             for sh, phones in self.shifts.items():
                 if phone in phones:
@@ -69,12 +69,12 @@ class ClientPool:
             if old_shift and old_shift <= n:
                 new_buckets[old_shift].append(phone)
             else:
-                # اکانت‌های بیرون از بازه → کم‌جمعیت‌ترین
+
                 k = min(new_buckets, key=lambda x: len(new_buckets[x]))
                 new_buckets[k].append(phone)
                 db.update_account_shift(phone, str(k))
         self.shifts = new_buckets
-        # active_shift رو اصلاح کن اگه از محدوده خارج شد
+
         if self.active_shift not in (0, *range(1, n + 1)):
             self.active_shift = 1
             db.set_setting("active_shift", 1)
@@ -89,13 +89,13 @@ class ClientPool:
 
             self.num_shifts = self._load_num_shifts()
             accounts = db.get_all_accounts()
-            # ═══ Skip dead accounts ═══
+
             accounts = [a for a in accounts if a.get("status") != "dead"]
             if not accounts:
                 self.ready.set()
                 return
 
-            # شیفت‌ها از ستون shift دیتابیس خونده میشن
+
             valid = set(str(i) for i in range(1, self.num_shifts + 1))
             buckets = {i: [] for i in range(1, self.num_shifts + 1)}
             for a in accounts:
@@ -122,7 +122,7 @@ class ClientPool:
                          f"total:{n} shifts:{self.num_shifts} " +
                          " ".join(f"S{k}:{len(v)}" for k, v in self.shifts.items()))
 
-            # اتصال موازی همه
+
             sem = asyncio.Semaphore(20)
             ok = [0]
             async def one(p):
@@ -134,7 +134,7 @@ class ClientPool:
             await asyncio.gather(*tasks, return_exceptions=True)
             db.debug_log("pool", "init", "DONE", f"connected:{ok[0]}/{n}")
             await asyncio.to_thread(self._safe_sync)
-            self.ready.set()   # ← unlock add_account_live waiters
+            self.ready.set()                                      
 
     async def _connect_one(self, phone, force=False):
         if phone in self.blacklist:
@@ -166,10 +166,10 @@ class ClientPool:
             if type(e).__name__ == "InvalidToken":
                 reason = "InvalidToken: ENCRYPTION_KEY با کلید زمان ذخیره‌ی session فرق داره"
 
-            # ── خطای مرگبار: session مرده — اکانت رو کلاً پاک کن ──
+
             if is_fatal_session_error(e):
                 db.debug_log("pool", "connect", "FATAL", f"{phone}: {reason} → purging")
-                # pool structures رو همین‌جا sync پاک کن (event loop داره)
+
                 self.blacklist.add(phone)
                 self.errors.pop(phone, None)
                 self._retry_after.pop(phone, None)
@@ -178,7 +178,7 @@ class ClientPool:
                 for v in self.shifts.values():
                     if phone in v:
                         v.remove(phone)
-                # DB delete — بدون pool drop (خودمون بالا انجام دادیم)
+
                 try:
                     db.delete_account(phone)
                     db.debug_log("pool", "purge", "PURGED",
@@ -188,7 +188,7 @@ class ClientPool:
                                  f"{phone} DB delete fail: {_de}")
                 return None
 
-            # ── خطای موقت: retry بعد از ۹۰ ثانیه ──
+
             self.errors[phone] = reason
             self._retry_after[phone] = now + 90
             db.debug_log("pool", "connect", "ERROR", f"{phone}: {reason}")
@@ -214,7 +214,7 @@ class ClientPool:
         """شیفت رو فعال می‌کنه، اکانت‌هاش رو واقعاً وصل می‌کنه، وضعیت‌ها رو sync می‌کنه و گزارش می‌ده.
         shift=0 یعنی همه شیفت‌ها با هم فعال بشن."""
         self.active_shift = shift
-        # ذخیره در DB
+
         try:
             db.set_setting("active_shift", shift)
         except Exception as e:
@@ -223,7 +223,7 @@ class ClientPool:
             phones = list(self.all_phones)
         else:
             phones = list(self.shifts.get(shift, []))
-        # FIX Bug 2a: semaphore بزرگ‌تر → موازی‌تر → سریع‌تر از timeout 120s
+
         await self.ensure_connected(phones, force=True, limit=30)
         await asyncio.to_thread(self._safe_sync)
         live = [p for p in phones if self._is_live(p)]
@@ -252,9 +252,9 @@ class ClientPool:
     def swap_cycle(self):
         """چرخش شیفت — اگه حالت همه شیفت‌ها (0) فعاله، چرخش نمیشه."""
         if self.active_shift == 0:
-            return 0   # حالت all-shifts: scheduler دست نمیزنه
+            return 0                                          
         self.active_shift = (self.active_shift % self.num_shifts) + 1
-        # ذخیره در DB تا بعد از ری‌استارت هم شیفت درست لود بشه
+
         try:
             db.set_setting("active_shift", self.active_shift)
         except Exception as e:
@@ -299,22 +299,22 @@ class ClientPool:
         اگه pool هنوز در حال init باشه (ready نشده)، تا ۱۸۰ ثانیه صبر می‌کنه.
         در صورت timeout اکانت رو به shifts اضافه می‌کنه ولی drop نمی‌کنه.
         """
-        # ─── صبر برای اتمام init — timeout رو بالا بردیم چون init با ۱۰۰+ اکانت
-        # ممکنه بیشتر از ۳۰ ثانیه طول بکشه
+
+
         try:
             await asyncio.wait_for(self.ready.wait(), timeout=180)
         except asyncio.TimeoutError:
             db.debug_log("pool", "add_account_live", "WARN",
                          f"{phone}: ready timeout — ادامه بدون تضمین init کامل")
 
-        # ─── اطلاعات شیفت رو از DB بخون (نه از حافظه — ممکنه هنوز load نشده باشه)
+
         row = db.get_account(phone)
         sh_raw = str((row or {}).get("shift") or "1")
         try:
             sh = int(sh_raw)
         except ValueError:
             sh = 1
-        # اگه shifts هنوز ساخته نشده یا sh خارج از محدوده‌ست → به شیفت ۱ بزن
+
         if not self.shifts or sh not in self.shifts:
             sh = 1
             if self.shifts and 1 not in self.shifts:
@@ -324,19 +324,19 @@ class ClientPool:
             self.blacklist.discard(phone)
             if phone not in self.all_phones:
                 self.all_phones.append(phone)
-            # از همه buckets حذف کن — جلوگیری از duplicate
+
             for v in self.shifts.values():
                 if phone in v:
                     v.remove(phone)
-            # bucket مقصد رو بساز اگه وجود نداره
+
             if sh not in self.shifts:
                 self.shifts[sh] = []
             self.shifts[sh].append(phone)
 
-        # ─── اتصال — force=True تا retry_after رو نادیده بگیره
+
         client = await self._connect_one(phone, force=True)
 
-        # ─── اگه اولین تلاش fail شد یه retry بعد از ۵ ثانیه
+
         if client is None:
             await asyncio.sleep(5)
             client = await self._connect_one(phone, force=True)
@@ -354,7 +354,7 @@ class ClientPool:
                     pass
             await asyncio.to_thread(self._safe_sync)
         else:
-            # شیفت غیرفعال — فقط وضعیت همین اکانت رو idle کن
+
             try:
                 db.update_account_status(phone, "idle", None)
             except Exception:

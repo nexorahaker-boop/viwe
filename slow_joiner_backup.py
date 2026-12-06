@@ -24,7 +24,7 @@ from telethon.errors import (
 )
 
 TARGET_USERNAME = "tabligeazade"
-JOIN_INTERVAL = 300  # 5 دقیقه
+JOIN_INTERVAL = 300           
 
 STATE_FILE = Path("/root/tg_master_bot/proxies/join_state.json")
 LOG_FILE = Path("/root/tg_master_bot/logs/slow_joiner.log")
@@ -72,7 +72,7 @@ async def try_join(phone):
             await c.disconnect()
             return phone, "NOT_AUTH"
 
-        # چک کن قبلاً عضو هست یا نه
+
         try:
             await asyncio.wait_for(
                 c.get_entity(TARGET_USERNAME), timeout=10)
@@ -81,7 +81,7 @@ async def try_join(phone):
         except Exception:
             pass
 
-        # تلاش برای join
+
         try:
             await asyncio.wait_for(
                 c(functions.channels.JoinChannelRequest(channel=TARGET_USERNAME)),
@@ -132,7 +132,7 @@ async def pick_next_account(state):
             continue
         if phone in joined_set:
             continue
-        # اگه قبلاً fail شده و 3 بار fail داشته، skip کن
+
         if failed_map.get(phone, 0) >= 3:
             continue
         return phone
@@ -172,27 +172,27 @@ async def main():
             if result in ("JOINED", "ALREADY_MEMBER"):
                 if phone not in state["joined"]:
                     state["joined"].append(phone)
-                # از failed پاک کن
+
                 state.get("failed", {}).pop(phone, None)
             elif result.startswith("FLOOD:"):
-                # flood — صبر بیشتر
+
                 sec = int(result.split(":")[1])
                 log(f"   🟡 FloodWait {sec}s — صبر می‌کنم")
             else:
-                # fail — افزایش شمارنده
+
                 failed = state.get("failed", {})
                 failed[phone] = failed.get(phone, 0) + 1
                 state["failed"] = failed
 
             save_state(state)
 
-            # خلاصه
+
             log(f"   📊 موفق: {len(state['joined'])}/{total_accounts}")
 
         except Exception as e:
             log(f"❌ چرخه {cycle}: {type(e).__name__}: {e}")
 
-        # صبر 5 دقیقه
+
         log(f"   💤 صبر {JOIN_INTERVAL}s...")
         await asyncio.sleep(JOIN_INTERVAL)
 

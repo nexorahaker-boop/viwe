@@ -13,15 +13,15 @@ POOL_DIR = Path("/root/tg_master_bot/proxies/warp_pool")
 STATE_FILE = Path("/root/tg_master_bot/proxies/healthy_ports.json")
 LOG_FILE = Path("/root/tg_master_bot/logs/farm_manager.log")
 
-CHECK_INTERVAL = 60            # چک IPهای موجود هر 60s
-NEW_IP_INTERVAL = 1800         # ═══ هر 30 دقیقه 1 تلاش ═══
-COOLDOWN_AFTER_DUP = 7200      # ═══ 3 تکراری متوالی = 2 ساعت صبر ═══
+CHECK_INTERVAL = 60                                   
+NEW_IP_INTERVAL = 1800                                     
+COOLDOWN_AFTER_DUP = 7200                                            
 TEST_TIMEOUT = 12
 FAIL_THRESHOLD = 5
 TARGET_UNIQUE = 10
 MAX_INSTANCES = 15
 
-# ═══ 60 endpoint ═══
+
 ENDPOINTS = []
 for base in ["162.159.192", "162.159.193", "188.114.96", "188.114.97", "188.114.98", "188.114.99"]:
     for i in range(1, 11):
@@ -227,12 +227,12 @@ def try_new_ip(healthy, state):
 
     now = time.time()
 
-    # cooldown active?
+
     if now < _COOLDOWN_UNTIL:
         remaining = int(_COOLDOWN_UNTIL - now)
         return healthy, f"cooldown ({remaining}s)"
 
-    # زمان تلاش جدید؟
+
     if now - _LAST_NEW_IP_ATTEMPT < NEW_IP_INTERVAL:
         remaining = int(NEW_IP_INTERVAL - (now - _LAST_NEW_IP_ATTEMPT))
         return healthy, f"wait ({remaining}s)"
@@ -245,7 +245,7 @@ def try_new_ip(healthy, state):
     if total_now >= MAX_INSTANCES:
         return healthy, f"max instances ({MAX_INSTANCES})"
 
-    # پورت آزاد
+
     used = set()
     for d in POOL_DIR.glob("warp_*"):
         c = d / "wireproxy.conf"
@@ -274,7 +274,7 @@ def try_new_ip(healthy, state):
         _CONSECUTIVE_DUPLICATES += 1
         log(f"  🔁 تکراری {ip} | تکراری متوالی: {_CONSECUTIVE_DUPLICATES}")
 
-        # اگه 3 بار متوالی تکراری → cooldown
+
         if _CONSECUTIVE_DUPLICATES >= 3:
             _COOLDOWN_UNTIL = now + COOLDOWN_AFTER_DUP
             log(f"  😴 {_CONSECUTIVE_DUPLICATES} تکراری متوالی → cooldown {COOLDOWN_AFTER_DUP}s")

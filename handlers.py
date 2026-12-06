@@ -27,9 +27,6 @@ _pending: dict        = {}
 _pending_clients      = _pending
 
 
-# ─────────────────────────────────────────────────────────
-# helpers
-# ─────────────────────────────────────────────────────────
 def is_admin(uid: int) -> bool:
     return uid in Config.ADMIN_IDS
 
@@ -70,9 +67,6 @@ def _get_group_id():
     return db.get_target_group()
 
 
-# ─────────────────────────────────────────────────────────
-# /start  /help  /admin
-# ─────────────────────────────────────────────────────────
 @router.message(Command("start"))
 async def cmd_start(msg: types.Message):
     if not await guard(msg): return
@@ -123,9 +117,6 @@ async def cmd_admin(msg: types.Message):
     await msg.answer("🔧 <b>پنل ادمین</b>\n\nهمه دسترسی‌ها فعاله.", parse_mode="HTML")
 
 
-# ─────────────────────────────────────────────────────────
-# وضعیت زنده
-# ─────────────────────────────────────────────────────────
 def _status_text() -> str:
     counts = db.count_by_status()
     total  = len(db.get_all_accounts())
@@ -156,9 +147,6 @@ async def show_status(msg: types.Message):
     await msg.answer(_status_text(), reply_markup=status_menu(), parse_mode="HTML")
 
 
-# ─────────────────────────────────────────────────────────
-# کنترل ویو
-# ─────────────────────────────────────────────────────────
 @router.message(F.text.startswith("🎬"))
 async def show_view_toggle(msg: types.Message):
     if not await guard(msg): return
@@ -201,9 +189,6 @@ async def cb_view_toggle(cb: types.CallbackQuery):
         pass
 
 
-# ─────────────────────────────────────────────────────────
-# مدیریت اکانت‌ها
-# ─────────────────────────────────────────────────────────
 @router.message(F.text.startswith("👥"))
 async def show_accounts(msg: types.Message):
     if not await guard(msg): return
@@ -220,9 +205,6 @@ async def show_accounts(msg: types.Message):
     )
 
 
-# ─────────────────────────────────────────────────────────
-# آمار
-# ─────────────────────────────────────────────────────────
 @router.message(F.text.startswith("📈"))
 async def show_stats(msg: types.Message):
     if not await guard(msg): return
@@ -232,9 +214,6 @@ async def show_stats(msg: types.Message):
     )
 
 
-# ─────────────────────────────────────────────────────────
-# 🎯 گروه هدف
-# ─────────────────────────────────────────────────────────
 @router.message(F.text.startswith("🎯"))
 async def show_group(msg: types.Message):
     if not await guard(msg): return
@@ -285,7 +264,7 @@ async def set_group_id(msg: types.Message, state: FSMContext):
     if isinstance(ref, int) and raw.lstrip("-").isdigit() and int(raw) != ref:
         text += f"🔧 منفی/پیشوند اصلاح شد: <code>{raw}</code> ← <code>{ref}</code>\n"
 
-    # اعتبارسنجی فوری با یکی از اکانت‌های وصل
+
     try:
         from core.pool import POOL
         from core.entity import resolve_group_entity
@@ -306,7 +285,7 @@ async def set_group_id(msg: types.Message, state: FSMContext):
     try:
         from core.listener import ensure_group_listener
         gl = await ensure_group_listener()
-        gl._settings_ts = 0.0          # تنظیمات رو سریع دوباره بخونه
+        gl._settings_ts = 0.0                                        
         text += "\n\n✅ لیسنر روشنه و گروه جدید رو برمی‌داره."
     except Exception as e:
         text += f"\n\n⚠️ لیسنر روشن نشد: <code>{str(e)[:100]}</code>"
@@ -422,9 +401,6 @@ async def _check_group_join_task(cb: types.CallbackQuery, group_id):
     await _group_members_task(cb, group_id, "check")
 
 
-# ─────────────────────────────────────────────────────────
-# ⚙️ تنظیمات
-# ─────────────────────────────────────────────────────────
 @router.message(F.text.startswith("⚙️"))
 async def show_settings(msg: types.Message):
     if not await guard(msg): return
@@ -505,7 +481,7 @@ async def cb_settings(cb: types.CallbackQuery, state: FSMContext):
 
     elif data == "viewguard":
         from bot.keyboards import viewguard_menu
-        # خوندن تنظیمات فعلی ViewGuard از دیتابیس
+
         daily_quota  = int(db.get_setting("vg_daily_quota",  200))
         gap_min      = int(db.get_setting("vg_gap_min_sec",  3))
         gap_max      = int(db.get_setting("vg_gap_max_sec",  8))
@@ -526,7 +502,6 @@ async def cb_settings(cb: types.CallbackQuery, state: FSMContext):
         pass
 
 
-# تنظیم بازه شیفت — پیش‌فرض
 @router.callback_query(F.data.startswith("stm:preset:"))
 async def cb_shift_timing_preset(cb: types.CallbackQuery):
     _, _, mn_str, mx_str = cb.data.split(":")
@@ -546,7 +521,6 @@ async def cb_shift_timing_preset(cb: types.CallbackQuery):
         pass
 
 
-# تنظیم بازه شیفت — دستی
 @router.callback_query(F.data == "stm:custom")
 async def cb_shift_timing_custom(cb: types.CallbackQuery, state: FSMContext):
     await cb.message.edit_text(
@@ -587,14 +561,13 @@ async def set_shift_timing(msg: types.Message, state: FSMContext):
     await state.clear()
 
 
-# انتخاب شیفت فعال
 @router.callback_query(F.data.startswith("shift:select:"))
 async def cb_shift_select(cb: types.CallbackQuery):
     shift = int(cb.data.split(":")[2])
     from core.pool import POOL
     old = POOL.active_shift
 
-    # پیام انتظار
+
     old_label = "همه شیفت‌ها" if old == 0 else f"شیفت {old}"
     new_label  = "همه شیفت‌ها" if shift == 0 else f"شیفت {shift}"
     await cb.answer(f"⏳ {old_label} → {new_label} | در حال اتصال اکانت‌ها...")
@@ -608,7 +581,7 @@ async def cb_shift_select(cb: types.CallbackQuery):
                "errors": {"-": f"{type(e).__name__}: {e}"}}
 
     if shift == 0:
-        # حالت همه شیفت‌ها — جزئیات هر شیفت رو نشون میده
+
         shift_detail = "\n".join(
             f"  شیفت {i}: {len(POOL.shifts.get(i,[]))} اکانت"
             for i in range(1, 5)
@@ -634,9 +607,6 @@ async def cb_shift_select(cb: types.CallbackQuery):
         pass
 
 
-# ─────────────────────────────────────────────────────────
-# چرخش دستی
-# ─────────────────────────────────────────────────────────
 @router.message(F.text.startswith("🔄"))
 async def manual_rotate(msg: types.Message):
     if not await guard(msg): return
@@ -660,9 +630,6 @@ async def manual_rotate(msg: types.Message):
         await msg.answer(f"❌ خطا: {e}")
 
 
-# ─────────────────────────────────────────────────────────
-# Callback: منوی اصلی
-# ─────────────────────────────────────────────────────────
 @router.callback_query(F.data == "menu:main")
 async def cb_main_menu(cb: types.CallbackQuery, state: FSMContext):
     await state.clear()
@@ -673,9 +640,6 @@ async def cb_main_menu(cb: types.CallbackQuery, state: FSMContext):
     await cb.answer("✅ برگشت به منو")
 
 
-# ─────────────────────────────────────────────────────────
-# Callback: وضعیت
-# ─────────────────────────────────────────────────────────
 @router.callback_query(F.data.startswith("status:"))
 async def cb_status(cb: types.CallbackQuery):
     data   = cb.data.split(":")[1]
@@ -689,9 +653,6 @@ async def cb_status(cb: types.CallbackQuery):
     await cb.answer(f"{emoji} {n} اکانت", show_alert=True)
 
 
-# ─────────────────────────────────────────────────────────
-# Callback: مدیریت اکانت
-# ─────────────────────────────────────────────────────────
 @router.callback_query(F.data.startswith("acc:"))
 async def cb_accounts(cb: types.CallbackQuery, state: FSMContext):
     d = cb.data.split(":", 2)
@@ -773,9 +734,6 @@ async def cb_accounts(cb: types.CallbackQuery, state: FSMContext):
         pass
 
 
-# ─────────────────────────────────────────────────────────
-# Callback: آمار
-# ─────────────────────────────────────────────────────────
 @router.callback_query(F.data.startswith("stats:"))
 async def cb_stats(cb: types.CallbackQuery):
     data = cb.data.split(":")[1]
@@ -858,9 +816,6 @@ async def cb_stats(cb: types.CallbackQuery):
     await cb.answer()
 
 
-# ─────────────────────────────────────────────────────────
-# Callback: تایید
-# ─────────────────────────────────────────────────────────
 @router.callback_query(F.data.startswith("cfm:"))
 async def cb_confirm(cb: types.CallbackQuery):
     d      = cb.data.split(":")
@@ -869,9 +824,6 @@ async def cb_confirm(cb: types.CallbackQuery):
     await cb.answer(f"{'✅' if yes else '❌'} {action}")
 
 
-# ─────────────────────────────────────────────────────────
-# FSM: افزودن اکانت
-# ─────────────────────────────────────────────────────────
 async def _join_group(client):
     group_id = _get_group_id()
     if not group_id:
@@ -1063,7 +1015,7 @@ async def add_code(msg: types.Message, state: FSMContext):
         _pending.pop(msg.from_user.id, None)
         acc_id = db.add_account(phone, ss)
 
-        # اکانت جدید رو بلافاصله وارد pool کن (با کلاینت تازه، نه کلاینت قطع‌شده)
+
         pool_ok = False
         try:
             from core.pool import POOL
@@ -1140,9 +1092,6 @@ async def add_cancel(cb: types.CallbackQuery, state: FSMContext):
     await cb.answer("لغو")
 
 
-# ─────────────────────────────────────────────────────────
-# register
-# ─────────────────────────────────────────────────────────
 async def _on_error(event: types.ErrorEvent):
     exc = event.exception
     db.debug_log("handlers", "unhandled", "ERROR", f"{type(exc).__name__}: {exc}")

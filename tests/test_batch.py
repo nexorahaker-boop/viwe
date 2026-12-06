@@ -15,13 +15,13 @@ async def main():
     target = Config.TARGET_CHANNEL_USERNAME or Config.TARGET_CHANNEL_ID
     ch = await c.get_entity(target)
 
-    # آخرین ۱۰ پست
+
     msgs = await c.get_messages(ch, limit=10)
     ids = [m.id for m in msgs]
     print(f'📋 IDs: {ids}')
     print(f'📋 تعداد: {len(ids)}')
 
-    # views قبل
+
     print('\n⏳ خواندن views قبل...')
     r = await c(functions.messages.GetMessagesViewsRequest(
         peer=ch, id=ids, increment=False))
@@ -31,7 +31,7 @@ async def main():
     before = [v.views for v in r.views]
     print(f'  قبل: {before}')
 
-    # ═══ تست multi-id با increment=True ═══
+
     print('\n🧪 تست multi-id با increment:')
     try:
         r2 = await c(functions.messages.GetMessagesViewsRequest(
@@ -43,7 +43,7 @@ async def main():
 
     await asyncio.sleep(8)
 
-    # views نهایی
+
     print('\n⏳ خواندن views نهایی...')
     r = await c(functions.messages.GetMessagesViewsRequest(
         peer=ch, id=ids, increment=False))

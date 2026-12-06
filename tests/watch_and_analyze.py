@@ -29,7 +29,7 @@ def analyze(events):
         print("\n❌ هیچ رویدادی ضبط نشد")
         return
 
-    # آمار پایه
+
     total = len(events)
     acc_total = events[0]["tot"]
     success = [e["suc"] for e in events]
@@ -39,12 +39,12 @@ def analyze(events):
     print(f"  🎯 میانگین موفق: {avg:.1f}/{acc_total}")
     print(f"  ⏰ از {events[0]['time'][11:19]} تا {events[-1]['time'][11:19]}")
 
-    # مدت کل
+
     t0 = datetime.fromisoformat(events[0]["time"])
     t1 = datetime.fromisoformat(events[-1]["time"])
     print(f"  ⏱️  طول آزمایش: {(t1 - t0).total_seconds():.0f}s")
 
-    # پیدا کردن پنجره‌های limit
+
     windows = []
     i = 0
     while i < len(events):
@@ -67,7 +67,7 @@ def analyze(events):
             duration_limit = (datetime.fromisoformat(events[end]["time"]) - datetime.fromisoformat(events[start]["time"])).total_seconds()
             print(f"  ⏱️  طول: {duration_limit:.0f}s | 📨 {end - start + 1} پست پی‌درپی 0/30")
 
-            # چقدر قبلش موفق بود
+
             j = start - 1
             good_before = 0
             first_good = None
@@ -81,7 +81,7 @@ def analyze(events):
                 print(f"  ✅ قبلش: {good_before} پست موفق پی‌درپی")
                 print(f"     از {events[j+1]['time'][11:19]} تا {events[start-1]['time'][11:19]}")
 
-            # چقدر بعدش آزاد شد
+
             j = end + 1
             while j < len(events) and events[j]["suc"] == 0:
                 j += 1
@@ -92,7 +92,7 @@ def analyze(events):
             else:
                 print(f"  ⏳ هنوز آزاد نشده")
 
-    # محدودیت هر اکانت
+
     if windows:
         pre_ok = []
         for start, end in windows:
@@ -124,16 +124,10 @@ def analyze(events):
         print(f"     🎯 سقف سین پی‌درپی: {avg_pre:.0f} پست (میانگین) / {max_pre} پست (حداکثر)")
         print(f"     ⏰ زمان آزادسازی: {avg_rec:.0f} ثانیه ({avg_rec/60:.1f} دقیقه)")
 
-        # پیشنهاد
+
         print(f"\n  💡 پیشنهاد تنظیمات:")
 
-        # الگوریتم: تعداد گروه = ceil(suc_cap / (recovery_time × post_rate))
-        # ساده: 
-        # هر گروه می‌تونه X پست کار کنه، بعد Y ثانیه استراحت
-        # پس هر گروه با نسبت X/(X*avg_gap + Y) مشغوله
-        # برای پست‌های پی‌درپی، تعداد گروه لازم = ceil(1 / (X * post_rate))  hmm
 
-        # ساده: حداقل 3 گروه، بیشتر اگه سقف کمه
         if avg_pre >= 30:
             rec_groups = 3
         elif avg_pre >= 20:
@@ -150,17 +144,13 @@ def analyze(events):
 
         for n_total in [30, 60, 75, 150]:
             acc_per = n_total // rec_groups
-            # هر پست از یه گروه استفاده می‌کنه
-            # اگه هر گروه acc_per اکانت داشته باشه، می‌تونه acc_per سین بزنه
-            # پس اگه سقف acc_per باشه، هر گروه در 1 پست همه اکانتش قفل می‌شن
-            # پس باید بین دو استفاده از یه گروه، حداقل avg_rec ثانیه باشه
-            # اگه rec_groups گروه، و پست هر X ثانیه، زمان بین دو استفاده = X * rec_groups
-            # باید >= avg_rec
+
+
             safe_interval = avg_rec / rec_groups if rec_groups else 0
             print(f"     • {n_total} اکانت → {rec_groups} گروه × {acc_per} اکانت")
             print(f"       فاصله امن بین پست‌ها: {safe_interval:.1f}s")
 
-        # جواب قطعی برای 2 ثانیه
+
         print(f"\n  📌 برای پست‌های پی‌درپی (هر 2 ثانیه):")
         for n_total in [30, 60, 75, 150]:
             acc_per = n_total // rec_groups
@@ -168,7 +158,7 @@ def analyze(events):
             if needed_interval <= 2:
                 print(f"     ✅ {n_total} اکانت کافیه ({rec_groups} گروه)")
             else:
-                # چند گروه لازمه که فاصله امن بشه
+
                 needed_groups = int(avg_rec / 2) + 1
                 needed_acc = n_total
                 print(f"     ⚠️  {n_total} اکانت کافی نیست — نیاز به {needed_groups} گروه")
@@ -177,7 +167,7 @@ def analyze(events):
         print("\n  ✅ هیچ Rate Limit رخ نداد!")
         print("     همه اکانت‌ها بدون مشکل کار کردن")
 
-    # ذخیره
+
     Path(OUT_JSON).write_text(json.dumps(events, indent=2, default=str))
     print(f"\n  💾 داده در: {OUT_JSON}")
 
@@ -220,7 +210,7 @@ def main():
                 evt = {"time": r["t"], "suc": suc, "tot": tot}
                 events.append(evt)
 
-                # وضعیت
+
                 if suc == 0:
                     new_status = "limit"
                 elif suc >= 20:
@@ -228,7 +218,7 @@ def main():
                 else:
                     new_status = "partial"
 
-                # نمایش فقط تغییر وضعیت
+
                 if new_status != current_status:
                     icons = {"ok": "🟢", "limit": "🔴", "partial": "🟡"}
                     print(f"  {icons[new_status]} {r['t'][11:19]} → {suc}/{tot} ({new_status})")

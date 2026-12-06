@@ -11,7 +11,7 @@ import json
 POOL_DIR = Path("/root/tg_master_bot/proxies/warp_pool")
 STATE_FILE = Path("/root/tg_master_bot/proxies/healthy_ports.json")
 CHECK_INTERVAL = 45
-FAIL_THRESHOLD = 3  # بعد ۳ بار fail
+FAIL_THRESHOLD = 3                  
 
 def get_port(conf_path):
     try:
@@ -48,10 +48,10 @@ def restart_wireproxy(inst_dir, port):
         stderr=subprocess.STDOUT,
         cwd=str(inst_dir)
     )
-    # صبر بیشتر برای handshake
+
     time.sleep(8)
 
-# پیدا کردن instanceها
+
 instances = []
 for d in sorted(POOL_DIR.glob("warp_*")):
     conf = d / "wireproxy.conf"
@@ -90,13 +90,13 @@ while True:
                 restart_wireproxy(inst["dir"], port)
                 inst["fails"] = 0
 
-                # تست مجدد
+
                 ip2 = test_port(port)
                 if ip2:
                     healthy_ips.setdefault(ip2, []).append(port)
                     print(f"     ✅ بعد از restart: {ip2}")
 
-    # ذخیره state
+
     state = {
         "updated_at": datetime.now().isoformat(),
         "cycle": cycle,

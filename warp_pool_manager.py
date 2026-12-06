@@ -15,12 +15,12 @@ STATE_FILE = Path("/root/tg_master_bot/proxies/healthy_ports.json")
 MAP_FILE = Path("/root/tg_master_bot/proxies/account_proxy.json")
 LOG_FILE = Path("/root/tg_master_bot/logs/warp_pool.log")
 
-# ═══ تنظیمات ═══
-TARGET_ALIVE = 8          # هدف: 8 instance زنده
-MIN_ALIVE = 5             # حداقل: 5 instance
-MAX_ALIVE = 12            # سقف: 12
-CHECK_INTERVAL = 15       # هر 15s چک
-NEW_IP_COOLDOWN = 180     # هر 3 دقیقه تلاش جدید
+
+TARGET_ALIVE = 8                                
+MIN_ALIVE = 5                                
+MAX_ALIVE = 12                     
+CHECK_INTERVAL = 15                  
+NEW_IP_COOLDOWN = 180                           
 TEST_TIMEOUT = 4
 FAIL_THRESHOLD = 3
 
@@ -173,7 +173,7 @@ def redistribute(all_alive):
         from models import database as db
         db.init_db()
         accounts = db.get_all_accounts()
-        # round-robin
+
         mapping = {acc["phone"]: proxies[i % len(proxies)]
                    for i, acc in enumerate(accounts)}
         MAP_FILE.write_text(json.dumps(mapping, indent=2))
@@ -185,7 +185,7 @@ def redistribute(all_alive):
 def cycle():
     global _last_new, _last_redistribute
 
-    # ═══ ۱. rebuild alive ═══
+
     all_alive = []
     ips = {}
     dead = 0
@@ -215,7 +215,7 @@ def cycle():
                 dead += 1
                 _FAIL[port] = 0
 
-    # ═══ ۲. تلاش جدید اگه کم داریم ═══
+
     now = time.time()
     if len(all_alive) < TARGET_ALIVE and len(all_alive) < MAX_ALIVE:
         if now - _last_new >= NEW_IP_COOLDOWN:
@@ -242,7 +242,7 @@ def cycle():
                 else:
                     log(f"  ✅ IP: {res['ip']}")
 
-    # ═══ ۳. state ═══
+
     state = {
         "updated_at": datetime.now().isoformat(),
         "unique_ips": len(ips),
@@ -252,7 +252,7 @@ def cycle():
     }
     STATE_FILE.write_text(json.dumps(state, indent=2))
 
-    # ═══ ۴. redistribute هر 90s یا اگه تعداد alive عوض شده ═══
+
     old_count = getattr(cycle, "_last_count", -1)
     if (len(all_alive) != old_count or
         dead > 0 or

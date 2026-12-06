@@ -11,7 +11,7 @@ MAP = Path("/root/tg_master_bot/proxies/account_proxy.json")
 STATE = Path("/root/tg_master_bot/proxies/healthy_ports.json")
 LOG = Path("/root/tg_master_bot/logs/build_118.log")
 
-# 40 endpoint متفاوت
+
 ENDPOINTS = []
 for base in ["162.159.192", "162.159.193", "188.114.96", "188.114.97", "188.114.98", "188.114.99"]:
     for i in range(1, 7):
@@ -116,11 +116,11 @@ def main():
             log(f"     ❌ fail")
         if (i + 1) % 10 == 0:
             log(f"  📊 پیشرفت: {len(alive)}/{i+1}")
-        time.sleep(2)  # صبر بین registerها
+        time.sleep(2)                      
 
     log(f"\n✅ ساخته شد: {len(alive)}/{n}")
 
-    # state
+
     ips = {}
     for a in alive:
         ips.setdefault(a["ip"], []).append(a["port"])
@@ -133,7 +133,7 @@ def main():
         "port_to_ip": {str(a["port"]): a["ip"] for a in alive},
     }, indent=2))
 
-    # ═══ 1:1 mapping ═══
+
     mapping = {}
     for i, acc in enumerate(accounts):
         if i < len(alive):
@@ -143,7 +143,7 @@ def main():
                 "addr": "127.0.0.1", "port": a["port"], "ip": a["ip"],
             }
         else:
-            # fallback round-robin
+
             a = alive[i % len(alive)] if alive else None
             if a:
                 mapping[acc["phone"]] = {

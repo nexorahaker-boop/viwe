@@ -68,15 +68,12 @@ def _choose_port(phone, healthy, exclude_ports=None):
         return None
     exclude_ports = exclude_ports or set()
 
-    # مرتب‌سازی IPها بر اساس تعداد پورت (کم به زیاد)
-    # تا IPهای کم‌پورت اول انتخاب بشن
+
     sorted_ips = sorted(ips, key=lambda ip: len(ip_to_ports.get(ip, [])))
 
     h = int(hashlib.md5(phone.encode()).hexdigest(), 16)
 
-    # رندوم انتخاب IP
-    # ولی IP با پورت کمتر، شانس بیشتری می‌گیره
-    # اینطوری توزیع بین IPها متوازن می‌شه
+
     random.seed(h)
     chosen_ip = random.choice(sorted_ips)
 
@@ -84,14 +81,14 @@ def _choose_port(phone, healthy, exclude_ports=None):
     if not ports:
         return None
 
-    # سعی کن از این IP پورت آزاد بگیر
+
     start = h % len(ports)
     for i in range(len(ports)):
         candidate = ports[(start + i) % len(ports)]
         if candidate not in exclude_ports:
             return candidate, chosen_ip
 
-    # اگه همه پر بود، برو سراغ IP بعدی
+
     for ip in sorted_ips:
         if ip == chosen_ip:
             continue
@@ -124,7 +121,7 @@ class ProxyWatchdog:
             await asyncio.sleep(self.check_interval)
 
     async def _cycle(self):
-        # ۱. اسکن healthy
+
         healthy = await self._scan_healthy()
         if not healthy:
             db.debug_log("watchdog", "cycle", "WARN", "هیچ پورت سالمی نیست")
@@ -132,13 +129,13 @@ class ProxyWatchdog:
 
         healthy_ports = set(p for p, _ in healthy)
 
-        # ۲. تخصیص به اکانت‌های بدون پورت
+
         await self._assign_new(healthy)
 
-        # ۳. سوییچ اکانت‌های خراب
+
         await self._fix_dead(healthy_ports, healthy)
 
-        # ۴. اگه پورت سالم کم بود، بساز
+
         if len(healthy) < 30:
             needed = 30 - len(healthy)
             db.debug_log("watchdog", "regen", "INFO", f"نیاز به {needed} کانفیگ")
@@ -173,7 +170,7 @@ class ProxyWatchdog:
         except Exception:
             pass
 
-        # تشخیص IP جدید
+
         current_ips = set(ip_to_ports.keys())
         new_ips = current_ips - self._known_ips
         if new_ips and self._known_ips:
@@ -187,7 +184,7 @@ class ProxyWatchdog:
         if not port:
             return (port, "")
         async with sem:
-            # اول چک سریع اینکه پورت بازه (socket)
+
             import socket
             def quick_check():
                 try:
@@ -199,7 +196,7 @@ class ProxyWatchdog:
             if not is_open:
                 return (port, "")
 
-            # بعد curl برای چک IP
+
             try:
                 proc = await asyncio.create_subprocess_exec(
                     "curl", "-s", "--max-time", "5",
@@ -221,7 +218,7 @@ class ProxyWatchdog:
         """به اکانت‌های بدون پورت، پورت تخصیص بده (بدون تکرار)"""
         accounts = db.get_all_accounts()
         assigned = 0
-        # پورت‌های در استفاده
+
         used_ports = set(info.get("port") for info in ACCOUNT_PROXY.values())
 
         for a in accounts:
@@ -262,19 +259,19 @@ class ProxyWatchdog:
 
         if fixed:
             _save_account_proxy()
-            # ریست pool — با احتیاط
+
             try:
                 from core.pool import POOL
                 from core.session_lock import get_lock
 
-                # فقط clientهایی که WARPشون عوض شده رو ببند
+
                 for phone in ACCOUNT_PROXY.keys():
                     if phone not in POOL.clients:
                         continue
-                    # اگه WARP عوض شده
+
                     info = ACCOUNT_PROXY[phone]
                     cur_port = info.get("port", 0)
-                    # اگه پورت جدید متفاوته، کلاینت قدیمی رو ببند
+
                     try:
                         async with get_lock(phone):
                             c = POOL.clients.pop(phone, None)

@@ -18,13 +18,13 @@ import random
 import asyncio
 from collections import defaultdict
 
-# ───────── تنظیمات ─────────
-MAX_VIEWS_PER_DAY   = 80     # حداکثر ویو روزانه هر اکانت
-MIN_GAP_SEC         = 8.0    # حداقل فاصله بین دو ویو متوالی از یه اکانت (ثانیه)
-MAX_GAP_SEC         = 25.0   # حداکثر فاصله طبیعی
-FLOOD_COOLDOWN_MIN  = 300    # cooldown بعد از flood (ثانیه) — حداقل
-FLOOD_COOLDOWN_MAX  = 900    # cooldown بعد از flood (ثانیه) — حداکثر
-SEEN_MSG_TTL        = 86400  # چقدر "دیده‌شده" نگه داریم (۲۴ ساعت)
+
+MAX_VIEWS_PER_DAY   = 80                                 
+MIN_GAP_SEC         = 8.0                                                       
+MAX_GAP_SEC         = 25.0                       
+FLOOD_COOLDOWN_MIN  = 300                                           
+FLOOD_COOLDOWN_MAX  = 900                                            
+SEEN_MSG_TTL        = 86400                                       
 
 
 class _AccountState:
@@ -37,8 +37,8 @@ class _AccountState:
         self.views_today:  int   = 0
         self.day_key:      str   = ""
         self.flood_until:  float = 0.0
-        self.seen_msgs:    set   = set()   # msg_id هایی که قبلاً ویو زده
-        self.seen_times:   dict  = {}      # msg_id -> timestamp (برای TTL)
+        self.seen_msgs:    set   = set()                                 
+        self.seen_times:   dict  = {}                                      
 
 
 class ViewGuard:
@@ -77,7 +77,7 @@ class ViewGuard:
         if st.day_key != today:
             st.day_key      = today
             st.views_today  = 0
-            # پاک کردن seen_msgs قدیمی
+
             now = _time.time()
             old = [mid for mid, ts in st.seen_times.items() if now - ts > SEEN_MSG_TTL]
             for mid in old:
@@ -94,19 +94,19 @@ class ViewGuard:
         self._reset_day_if_needed(st)
         now = _time.time()
 
-        # ۱. flood فعاله؟
+
         if st.flood_until > now:
             return False, st.flood_until - now
 
-        # ۲. سهمیه روزانه تموم شده؟
+
         if st.views_today >= MAX_VIEWS_PER_DAY:
-            return False, -1   # امروز skip — فردا reset میشه
+            return False, -1                                 
 
-        # ۳. این پست رو قبلاً ویو زده؟
+
         if msg_id in st.seen_msgs:
-            return False, -1   # skip کامل
+            return False, -1              
 
-        # ۴. فاصله کافی از ویو قبلی داشته؟
+
         gap = now - st.last_view_at
         if gap < MIN_GAP_SEC:
             return False, MIN_GAP_SEC - gap
@@ -122,7 +122,7 @@ class ViewGuard:
         st.views_today  += 1
         st.seen_msgs.add(msg_id)
         st.seen_times[msg_id] = now
-        # persist counter به db — هر ۱۰ ویو یه بار (atomic enough)
+
         total = sum(s.views_today for s in self._state.values())
         if total % 10 == 0 or st.views_today == 1:
             try:
@@ -157,7 +157,7 @@ class ViewGuard:
         exhausted   = sum(1 for st in self._state.values() if st.views_today >= MAX_VIEWS_PER_DAY)
         mem_views   = sum(st.views_today for st in self._state.values())
 
-        # اگه in-memory خالیه (بعد از ری‌استارت)، از db بخون
+
         if mem_views == 0:
             try:
                 from models import database as _db
@@ -175,7 +175,6 @@ class ViewGuard:
         }
 
 
-# singleton
 VIEW_GUARD = ViewGuard()
 
 def _load_settings_from_db():
@@ -193,9 +192,9 @@ def _load_settings_from_db():
         if mx is not None:
             MAX_GAP_SEC = float(mx)
     except Exception:
-        pass   # db هنوز آماده نیست — مقادیر پیش‌فرض استفاده میشه
+        pass                                                     
 
-# اجرای lazy — اولین بار که listener import میکنه
+
 try:
     _load_settings_from_db()
 except Exception:

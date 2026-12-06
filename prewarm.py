@@ -20,7 +20,7 @@ async def prewarm(phone, target):
             await c.disconnect()
             return phone, "OK"
         except Exception as e:
-            # تلاش دوم با input_entity
+
             try:
                 ent = await asyncio.wait_for(c.get_input_entity(target), timeout=10)
                 _ENTITY_CACHE[(phone, str(target))] = ent

@@ -36,9 +36,6 @@ import aiohttp
 
 log = logging.getLogger("splus_sales")
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# CONFIG
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 SPLUS_BOT_TOKEN = os.getenv("SPLUS_BOT_TOKEN", "")
 SPLUS_API_BASE  = os.getenv("SPLUS_API_BASE", "https://api.splus.ir/bot").rstrip("/")
@@ -52,8 +49,8 @@ TG_VERIFICATION_BOT = os.getenv("TG_VERIFICATION_BOT", "@VerificationCodes")
 CODE_WAIT_SEC        = 90
 WALLET_MAX           = 2_000_000
 WALLET_WITHDRAW_MIN  = 50_000
-# هر چند ثانیه شماره‌های جدید از accounts sync بشن
-SYNC_INTERVAL_SEC    = 300  # 5 دقیقه
+
+SYNC_INTERVAL_SEC    = 300           
 
 TERMS_FA = """
 📋 *قوانین فروشگاه*
@@ -166,14 +163,8 @@ alter table splus_wallet_txns        disable row level security;
 """
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# تشخیص کشور از پیش‌شماره بین‌الملل
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-# نقشه: پیش‌شماره → (نام کشور، پرچم)
-# مرتب‌شده از بلندترین به کوتاه‌ترین برای greedy match
 _COUNTRY_PREFIX_MAP: List[Tuple[str, str, str]] = [
-    # ─── ۴ رقمی ───
+
     ("1242", "باهاما", "🇧🇸"),
     ("1246", "باربادوس", "🇧🇧"),
     ("1264", "آنگویلا", "🇦🇮"),
@@ -200,7 +191,7 @@ _COUNTRY_PREFIX_MAP: List[Tuple[str, str, str]] = [
     ("1869", "سنت کیتس و نویس", "🇰🇳"),
     ("1876", "جامائیکا", "🇯🇲"),
     ("1939", "پورتوریکو", "🇵🇷"),
-    # ─── ۳ رقمی ───
+
     ("355", "آلبانی", "🇦🇱"),
     ("213", "الجزایر", "🇩🇿"),
     ("376", "آندورا", "🇦🇩"),
@@ -332,7 +323,7 @@ _COUNTRY_PREFIX_MAP: List[Tuple[str, str, str]] = [
     ("967", "یمن", "🇾🇪"),
     ("260", "زامبیا", "🇿🇲"),
     ("263", "زیمبابوه", "🇿🇼"),
-    # ─── ۲ رقمی ───
+
     ("93",  "افغانستان", "🇦🇫"),
     ("54",  "آرژانتین", "🇦🇷"),
     ("61",  "استرالیا", "🇦🇺"),
@@ -382,7 +373,7 @@ _COUNTRY_PREFIX_MAP: List[Tuple[str, str, str]] = [
     ("84",  "ویتنام", "🇻🇳"),
 ]
 
-# ایندکس سریع‌تر: prefix → (country, flag)
+
 _PREFIX_INDEX: Dict[str, Tuple[str, str]] = {}
 for _pfx, _cname, _cflag in _COUNTRY_PREFIX_MAP:
     _PREFIX_INDEX[_pfx] = (_cname, _cflag)
@@ -395,7 +386,7 @@ def detect_country(phone: str) -> Tuple[str, str]:
     اگه پیدا نشد: ("سایر", "🌐")
     """
     digits = re.sub(r"[^\d]", "", phone)
-    # از بلندترین prefix شروع کن
+
     for length in (4, 3, 2, 1):
         pfx = digits[:length]
         if pfx in _PREFIX_INDEX:
@@ -408,10 +399,6 @@ def is_iran_number(phone: str) -> bool:
     digits = re.sub(r"[^\d]", "", phone)
     return digits.startswith("98")
 
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# SUPABASE WRAPPER
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 def _sb():
     from models.database import _get_client
@@ -639,10 +626,6 @@ def _sold_numbers() -> List[Dict]:
     return res.data or []
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# AUTO SYNC — شماره‌های accounts → splus_virtual_numbers
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
 def _sync_numbers_from_accounts() -> Dict[str, Any]:
     """
     شماره‌های جدول accounts رو میخونه و اگه:
@@ -691,10 +674,7 @@ def _sync_numbers_from_accounts() -> Dict[str, Any]:
     existing_res = _sb().table("splus_virtual_numbers").select("phone").execute()
     existing_phones = {r["phone"] for r in (existing_res.data or [])}
 
-    # ✅ PERF FIX: به‌جای یه select جدا برای هر شماره (که با ۸۵ تا شماره
-    # یعنی ۸۵ query اضافه، حتی برای کشورهای تکراری)، یه بار همه‌ی
-    # کشورهای موجود رو میگیریم و توی حافظه چک میکنیم. فقط وقتی کشوری
-    # واقعاً جدیده، یه insert میزنیم و به کش اضافه‌ش میکنیم.
+
     known_countries_res = _sb().table("splus_country_prices").select("country").execute()
     known_countries = {r["country"] for r in (known_countries_res.data or [])}
 
@@ -713,10 +693,8 @@ def _sync_numbers_from_accounts() -> Dict[str, Any]:
 
         country, flag = detect_country(phone)
         try:
-            # جدول splus_virtual_numbers یه foreign key روی country داره
-            # که به splus_country_prices.country وصله، پس باید اول مطمئن
-            # بشیم رکورد کشور وجود داره (یا بسازیمش) و بعد شماره رو insert
-            # کنیم — ولی این چک رو فقط یه‌بار به‌ازای هر کشور انجام میدیم.
+
+
             if country not in known_countries:
                 _sb().table("splus_country_prices").insert(
                     {"country": country, "price": 0, "flag": flag}
@@ -729,7 +707,7 @@ def _sync_numbers_from_accounts() -> Dict[str, Any]:
             existing_phones.add(phone)
             added[country] = added.get(country, 0) + 1
         except Exception as e:
-            # ❗️ دیگه خطا رو قورت نمیدیم — ثبتش میکنیم تا توی گزارش دیده بشه
+
             report["insert_failed"] += 1
             err_txt = str(e)
             report["last_error"] = err_txt[:300]
@@ -752,7 +730,7 @@ def _sync_numbers_from_accounts() -> Dict[str, Any]:
 
 async def _auto_sync_loop():
     """حلقه background که هر SYNC_INTERVAL_SEC شماره‌ها رو sync میکنه."""
-    await asyncio.sleep(10)  # چند ثانیه صبر کن تا ربات کامل بالا بیاد
+    await asyncio.sleep(10)                                           
     while True:
         try:
             report = await asyncio.to_thread(_sync_numbers_from_accounts)
@@ -762,10 +740,6 @@ async def _auto_sync_loop():
             log.warning("auto-sync error: %s", e)
         await asyncio.sleep(SYNC_INTERVAL_SEC)
 
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# HTTP CLIENT برای سروش‌پلاس
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @dataclass
 class SPUpdate:
@@ -779,7 +753,7 @@ class SPUpdate:
     callback_id: str
     message_id: str
     is_callback: bool
-    photo_file_id: str = ""   # اگه پیام شامل عکس (مثل فیش واریزی) باشه
+    photo_file_id: str = ""                                            
 
 
 class SPlusClient:
@@ -846,14 +820,13 @@ class SPlusClient:
             if sender.get("is_bot"):
                 return None
 
-            # عکس (مثل فیش واریزی) توی فیلد "photo" میاد، نه "text".
-            # یه آرایه از سایزهای مختلف همون عکسه؛ آخری (بزرگ‌ترین) رو برمیداریم.
+
             photo_file_id = ""
             photos = msg.get("photo")
             if photos:
                 photo_file_id = photos[-1].get("file_id", "")
 
-            # پیام‌های عکس‌دار متن‌شون توی "caption" میاد نه "text"
+
             text = msg.get("text", "") or msg.get("caption", "")
 
             return SPUpdate(
@@ -930,8 +903,8 @@ class SPlusClient:
             "caption": caption,
             "parse_mode": parse_mode,
         }
-        # همیشه reply_markup رو می‌فرستیم (حتی خالی) تا دکمه‌های قبلی
-        # حذف/جایگزین بشن؛ وگرنه ممکنه دکمه‌های کهنه (مثل ✅ تأیید) باقی بمونن.
+
+
         payload["reply_markup"] = reply_markup or {"inline_keyboard": []}
         try:
             async with sess.post(self._url("editMessageCaption"), json=payload) as r:
@@ -982,10 +955,6 @@ class SPlusClient:
             await self._session.close()
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# TELEGRAM CODE READER — با fix باگ race condition
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
 def _normalize_phone(phone: str) -> str:
     p = re.sub(r"[^\d+]", "", phone or "")
     if p and not p.startswith("+"):
@@ -993,12 +962,9 @@ def _normalize_phone(phone: str) -> str:
     return p
 
 
-# آیدی عددی شناخته‌شده‌ی اکانت Verification Codes (برای fallback
-# جست‌وجو توی دیالوگ‌ها وقتی resolve با یوزرنیم جواب نده)
 _VERIFICATION_NUMERIC_ID = 489000
 
-# آیدی‌های خاص تلگرام که با access_hash=0 قابل‌دسترسین (فقط همین چندتا،
-# نه هر بات دلخواه). 777000 = Service Notifications رسمی تلگرام.
+
 _ZERO_HASH_SPECIAL_IDS = {777000}
 
 
@@ -1022,7 +988,7 @@ async def _resolve_verification_entity(client):
     """
     from telethon.tl.types import InputPeerUser
 
-    # لایه‌ی ۱: آیدی عددی خاص تلگرام
+
     try:
         uid = int(TG_VERIFICATION_BOT)
         if uid in _ZERO_HASH_SPECIAL_IDS:
@@ -1030,7 +996,7 @@ async def _resolve_verification_entity(client):
     except ValueError:
         uid = None
 
-    # لایه‌ی ۲: resolve با یوزرنیم معمولی
+
     username = TG_VERIFICATION_BOT.lstrip("@").strip()
     if username and not username.isdigit():
         try:
@@ -1040,7 +1006,7 @@ async def _resolve_verification_entity(client):
     else:
         last_err = ValueError(f"TG_VERIFICATION_BOT='{TG_VERIFICATION_BOT}' نه یوزرنیمه نه آیدی خاص")
 
-    # لایه‌ی ۳: گشتن توی دیالوگ‌های اکانت دنبال آیدی عددی شناخته‌شده
+
     try:
         async for d in client.iter_dialogs(limit=200):
             if d.id == _VERIFICATION_NUMERIC_ID:
@@ -1082,10 +1048,8 @@ async def _get_last_msg_id(phone: str) -> int:
         await client.disconnect()
         return last_id
     except Exception as e:
-        # قبلاً log.debug بود (یعنی توی لاگ‌های عادی دیده نمی‌شد) — اگه
-        # این مرحله fail بشه آخرش last_known_id=0 میشه که توسط
-        # _read_tg_code_detailed به‌صورت fallback دوباره تلاش میشه، ولی
-        # بهتره fail شدنش قابل‌دیدن باشه تا بی‌سروصدا رد نشه.
+
+
         log.warning("_get_last_msg_id(%s) failed: %s", phone, e)
         return 0
 
@@ -1093,7 +1057,7 @@ async def _get_last_msg_id(phone: str) -> int:
 @dataclass
 class CodeResult:
     code:          Optional[str] = None
-    error:         Optional[str] = None   # اگه fail شد، دقیقاً کجا و چرا
+    error:         Optional[str] = None                                  
     elapsed_sec:   float = 0.0
     disconnected_by_pool: bool = False
 
@@ -1172,10 +1136,8 @@ async def _read_tg_code_detailed(
             )
 
         deadline = time.monotonic() + timeout
-        # پیام سروش‌پلاس دقیقاً این شکلیه: Your code is `782011`
-        # اول دنبال عدد داخل بک‌تیک می‌گردیم (دقیق‌تره و با عددهای
-        # احتمالی دیگه‌ی توی متن اشتباه گرفته نمیشه)، اگه نبود به حالت
-        # عمومی‌تر (هر رشته‌ی ۴ تا ۷ رقمی) برمی‌گردیم.
+
+
         code_re_strict = re.compile(r"`(\d{4,8})`")
         code_re_loose  = re.compile(r"\b(\d{4,8})\b")
 
@@ -1215,8 +1177,8 @@ async def _read_tg_code_detailed(
                     if code:
                         return CodeResult(code=code, elapsed_sec=time.monotonic() - t0)
             except Exception as e:
-                # یه polling تکی fail شد — بیخیالش شو و دوباره تلاش کن،
-                # ولی اگه پشت‌سرهم زیاد fail شد یعنی یه مشکل واقعیه
+
+
                 poll_errors += 1
                 log.debug("poll error (%d) for %s: %s", poll_errors, phone_norm, e)
                 if poll_errors >= 5:
@@ -1226,15 +1188,15 @@ async def _read_tg_code_detailed(
                     )
 
         return CodeResult(
-            error=None,  # یعنی واقعاً ۹۰ ثانیه صبر کرد و چیزی نیومد (timeout واقعی)
+            error=None,                                                             
             elapsed_sec=time.monotonic() - t0,
         )
     except Exception as e:
         log.exception("_read_tg_code_detailed unexpected error (%s)", phone_norm)
         return CodeResult(error=f"خطای پیش‌بینی‌نشده: {e}", elapsed_sec=time.monotonic() - t0)
     finally:
-        # اگه کلاینت واقعی (نه _BorrowedClient از pool) خودمون باز کردیم، ببندیمش.
-        # _BorrowedClient.disconnect() خودش no-op هست، پس صدا زدنش امنه.
+
+
         if client is not None:
             try:
                 await client.disconnect()
@@ -1251,10 +1213,6 @@ async def _read_tg_code(
     r = await _read_tg_code_detailed(phone, timeout, last_known_id)
     return r.code
 
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# STATE MACHINE
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @dataclass
 class UserSession:
@@ -1276,10 +1234,6 @@ def _sess(uid: str) -> UserSession:
 def _reset(uid: str):
     _sessions[uid] = UserSession()
 
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# KEYBOARDS
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 def _inline(*rows: Tuple[str, str]) -> Dict:
     return {"inline_keyboard": [[{"text": t, "callback_data": d}] for t, d in rows]}
@@ -1317,10 +1271,6 @@ OWNER_MENU_KB = _reply_kb(
 )
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# BOT HANDLER
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
 class SPlusBot:
     def __init__(self, client: SPlusClient):
         self.sp = client
@@ -1334,7 +1284,6 @@ class SPlusBot:
         else:
             await self._send(cid, "📱 *منوی اصلی*", MAIN_MENU_KB)
 
-    # ── main dispatcher ───────────────────────────────────
 
     async def handle(self, upd: SPUpdate):
         uid   = upd.user_id
@@ -1402,9 +1351,6 @@ class SPlusBot:
         else:
             await self._auto_support_relay(upd)
 
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    # START / TERMS
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
     async def _on_start(self, upd: SPUpdate):
         uid_i = int(upd.user_id)
@@ -1423,9 +1369,6 @@ class SPlusBot:
         kb = _inline(("✅ پذیرش قوانین و ورود به ربات", "accept_terms"))
         await self._send(upd.chat_id, greeting, kb)
 
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    # CALLBACK DISPATCHER
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
     async def _on_callback(self, upd: SPUpdate, sess: UserSession):
         d   = upd.callback_data
@@ -1515,9 +1458,6 @@ class SPlusBot:
             await self._owner_restore_number(upd, int(d.split(":", 1)[1]))
             return
 
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    # PURCHASE FLOW
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
     async def _show_countries(self, cid: str):
         countries = await asyncio.to_thread(_get_countries)
@@ -1728,8 +1668,8 @@ class SPlusBot:
                 log.warning("edit receipt message failed (admin=%s, msg=%s): %s", admin_id, msg_id, e)
 
         if not any_edited:
-            # ادیت هیچ‌کدوم موفق نشد (مثلاً پیام خیلی قدیمیه و دیگه قابل‌ادیت
-            # نیست) — حداقل به کسی که دکمه رو زده خبر بده
+
+
             await self._send(upd.chat_id, f"سفارش #{order['id']}:\n{status_line}")
 
     async def _admin_confirm_order(self, upd: SPUpdate, order_id: int):
@@ -1775,7 +1715,7 @@ class SPlusBot:
         phone = num["phone"] if num else "—"
         await asyncio.to_thread(_update_order, order_id, status="delivered")
 
-        # ✅ FIX: قبل از نمایش شماره، آخرین ID رو بگیر
+
         last_id = await _get_last_msg_id(phone)
         sess.extra["last_known_id"] = last_id
 
@@ -1802,7 +1742,7 @@ class SPlusBot:
             _reset(upd.user_id)
             return
 
-        # ✅ FIX: last_known_id از قبل ذخیره شده — race condition نداریم
+
         last_id = sess.extra.get("last_known_id", 0)
 
         await self._send(cid, f"⏳ منتظر کد برای شماره `{phone}` هستیم...\n_(حداکثر {CODE_WAIT_SEC} ثانیه)_")
@@ -1817,9 +1757,8 @@ class SPlusBot:
                 _inline(("✅ وارد شدم", "done_registration")),
             )
         elif result.error:
-            # ❗️ fail واقعی (نه timeout طبیعی) — یعنی زودتر از ۹۰ ثانیه
-            # متوقف شده. علت دقیق رو به مالک/ادمین نشون میدیم تا دیگه
-            # لازم نباشه حدس بزنیم مشکل کجاست.
+
+
             log.warning(
                 "code_wait failed for %s after %.1fs: %s",
                 phone, result.elapsed_sec, result.error,
@@ -1835,7 +1774,7 @@ class SPlusBot:
                     ("✅ وارد شدم", "done_registration"),
                 ),
             )
-            # به مالک/پشتیبانی جزئیات دقیق خطا رو بفرست تا مشکل رو ببینن
+
             if uid_i not in SUPPORT_IDS:
                 for admin_id in SUPPORT_IDS:
                     await self.sp.send(
@@ -1846,8 +1785,8 @@ class SPlusBot:
                         f"علت: `{result.error}`",
                     )
         else:
-            # result.error هم None هست و code هم None — یعنی واقعاً
-            # تمام ۹۰ ثانیه صبر کرد و کد نیومد (timeout واقعی و طبیعی)
+
+
             await self.sp.send(
                 cid,
                 f"⚠️ کد در {CODE_WAIT_SEC} ثانیه دریافت نشد.\n"
@@ -1859,9 +1798,6 @@ class SPlusBot:
             )
         _reset(upd.user_id)
 
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    # WALLET
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
     async def _show_wallet(self, upd: SPUpdate):
         uid_i   = int(upd.user_id)
@@ -1930,9 +1866,6 @@ class SPlusBot:
         _reset(upd.user_id)
         await self._send(upd.chat_id, "✅ درخواست برداشت ثبت شد. پشتیبانی تأیید میکنه.")
 
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    # SUPPORT
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
     async def _start_support(self, upd: SPUpdate):
         sess = _sess(upd.user_id)
@@ -1956,7 +1889,7 @@ class SPlusBot:
         await self._send(upd.chat_id, "✅ پیام ارسال شد. منتظر پاسخ باش.")
 
     async def _auto_support_relay(self, upd: SPUpdate):
-        pass  # در آینده میشه relay کرد
+        pass                           
 
     async def _admin_start_reply(self, upd: SPUpdate, sess: UserSession, target_uid: int):
         if int(upd.user_id) not in SUPPORT_IDS:
@@ -1978,9 +1911,6 @@ class SPlusBot:
         await self._send(upd.chat_id, "✅ پاسخ ارسال شد.")
         _reset(upd.user_id)
 
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    # ABOUT
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
     async def _about(self, cid: str):
         await self._send(
@@ -1994,9 +1924,6 @@ class SPlusBot:
             "برای خرید از منوی *خرید شماره مجازی* اقدام کنید.",
         )
 
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    # OWNER PANEL
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
     async def _owner_text(self, upd: SPUpdate, txt: str) -> bool:
         cid  = upd.chat_id
@@ -2089,8 +2016,8 @@ class SPlusBot:
 
             if added:
                 def _format_added_lines():
-                    # flag_for ممکنه query بزنه، پس توی to_thread اجرا میشه
-                    # تا event loop اصلی ربات برای بقیه کاربرا بلاک نشه
+
+
                     return "\n".join(
                         f"• {flag_for(c)} *{c}*: {n} شماره جدید"
                         for c, n in sorted(added.items(), key=lambda x: -x[1])
@@ -2135,9 +2062,6 @@ class SPlusBot:
             log.exception("owner_sync_now error")
             await self._send(cid, f"❌ خطا در sync:\n`{str(e)[:300]}`")
 
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    # BROADCAST (پیام عمومی)
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
     async def _handle_broadcast_input(self, upd: SPUpdate, sess: UserSession):
         text = upd.text.strip()
@@ -2159,7 +2083,7 @@ class SPlusBot:
                 sent += 1
             else:
                 failed += 1
-            # یه تأخیر کوچیک تا به rate-limit نخوریم
+
             await asyncio.sleep(0.05)
 
         await self._send(
@@ -2170,9 +2094,6 @@ class SPlusBot:
             f"👥 کل کاربرا: {len(users)}",
         )
 
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    # RESTORE SOLD NUMBERS (بازگردوندن شماره‌ی فروخته‌شده)
-    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
     async def _owner_restore_panel(self, cid: str):
         nums = await asyncio.to_thread(_sold_numbers)
@@ -2284,17 +2205,13 @@ class SPlusBot:
         if not txt.isdigit():
             await self._send(upd.chat_id, "❌ مبلغ نامعتبر.")
             return
-        # پرچم کشور رو از قبل بگیر
+
         res = _sb().table("splus_country_prices").select("flag").eq("country", sess.country).limit(1).execute()
         flag = res.data[0]["flag"] if res.data else ""
         await asyncio.to_thread(_set_price, sess.country, int(txt), flag)
         _reset(upd.user_id)
         await self._send(upd.chat_id, f"✅ قیمت {sess.country} به {int(txt):,} تومان تنظیم شد.")
 
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# HELPERS
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 def flag_for(country: str) -> str:
     """
@@ -2314,10 +2231,6 @@ def flag_for(country: str) -> str:
     return "🌐"
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# ENTRY POINT
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
 async def start_splus_bot():
     if not SPLUS_BOT_TOKEN:
         log.warning("SPLUS_BOT_TOKEN not set — splus sales bot disabled")
@@ -2325,7 +2238,7 @@ async def start_splus_bot():
 
     log.info("🟢 SroushPlus sales bot starting...")
 
-    # اولین sync رو بلافاصله اجرا کن
+
     try:
         startup_report = await asyncio.to_thread(_sync_numbers_from_accounts)
         if startup_report.get("added_total"):
@@ -2340,7 +2253,7 @@ async def start_splus_bot():
     except Exception as e:
         log.warning("startup sync error: %s", e)
 
-    # background sync loop رو راه بنداز
+
     asyncio.ensure_future(_auto_sync_loop())
 
     client  = SPlusClient()
@@ -2365,12 +2278,6 @@ async def start_splus_bot():
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 30.0)
 
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# INTEGRATION: در main.py اضافه کن:
-#   from splus_sales_bot import start_splus_bot
-#   spawn(start_splus_bot())
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)

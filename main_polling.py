@@ -35,7 +35,6 @@ register_handlers(dp)
 _bg_tasks: set = set()
 
 
-# ── watchdog: Group Listener ───────────────────────────
 async def group_listener_watchdog():
     """هر ۳۰ ثانیه: اگه گروه تنظیم شده و ویو فعاله ولی لیسنر نمی‌چرخه، روشنش می‌کنه."""
     from core.listener import ensure_group_listener
@@ -51,7 +50,6 @@ async def group_listener_watchdog():
         await asyncio.sleep(30)
 
 
-# ── boot در پس‌زمینه ─────────────────────────────────
 async def boot_pool_and_listener():
     from core.pool import POOL
     try:
@@ -101,7 +99,6 @@ async def boot_pool_and_listener():
     log.info("✅ ربات آماده است (Polling)")
 
 
-# ── startup ────────────────────────────────────────────
 async def on_startup():
     errs = Config.validate_polling()
     if errs:
@@ -113,7 +110,7 @@ async def on_startup():
     db.migrate_shifts()
     db.debug_log("main", "startup", "OK", f"{Config.BOT_NAME} [polling]")
 
-    # در polling نیازی به webhook نیست — مطمئن میشیم webhook قدیمی پاک شده
+
     try:
         await bot.delete_webhook(drop_pending_updates=True)
         log.info("🧹 Webhook قبلی پاک شد (اگه بود)")
@@ -123,7 +120,6 @@ async def on_startup():
     asyncio.create_task(boot_pool_and_listener())
 
 
-# ── shutdown ───────────────────────────────────────────
 async def on_shutdown():
     log.info("🛑 خاموش کردن...")
     for t in list(_bg_tasks):
@@ -152,7 +148,6 @@ async def on_shutdown():
     log.info("🛑 ربات خاموش شد")
 
 
-# ── main ───────────────────────────────────────────────
 async def main():
     dp.startup.register(on_startup)
     dp.shutdown.register(on_shutdown)

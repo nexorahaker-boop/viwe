@@ -8,7 +8,7 @@ from pathlib import Path
 XRAY_DIR = Path("/root/tg_master_bot/xray")
 XRAY_BIN = Path("/usr/local/bin/xray")
 
-# ═══ کانفیگ‌های VLESS ═══
+
 CONFIGS = [
     {
         "name": "UK1_dia01",
@@ -62,7 +62,7 @@ def install_xray():
     os.chmod(str(XRAY_BIN), 0o755)
     print("✅ Xray نصب شد")
 
-    # geoip/geosite
+
     for f in ["geoip.dat", "geosite.dat"]:
         src = f"/tmp/xray-extract/{f}"
         if os.path.exists(src):
@@ -121,7 +121,7 @@ def setup_config(cfg):
     config_path = cfg_dir / "config.json"
     config_path.write_text(json.dumps(build_config(cfg), indent=2))
 
-    # systemd service
+
     service = f"""[Unit]
 Description=Xray {cfg['name']}
 After=network.target
@@ -156,7 +156,7 @@ def main():
         print(f"  ✅ config: {cfg_dir}/config.json")
         print(f"  ✅ service: {svc_path}")
 
-    # reload + restart
+
     run("systemctl daemon-reload")
 
     for cfg in CONFIGS:
@@ -165,7 +165,7 @@ def main():
         run(f"systemctl restart {svc}")
         time.sleep(3)
 
-        # تست
+
         r = run(f"curl -s --max-time 15 -x socks5h://127.0.0.1:{cfg['socks_port']} https://api.ipify.org")
         ip = r.stdout.strip()
         if ip and ip.count(".") == 3:
@@ -173,11 +173,11 @@ def main():
             cfg["exit_ip"] = ip
         else:
             print(f"  ❌ {cfg['name']} timeout")
-            # لاگ
+
             r2 = run(f"journalctl -u {svc} -n 5 --no-pager")
             print(f"     log: {r2.stdout[-200:]}")
 
-    # ذخیره کانفیگ‌ها با IP
+
     result_path = XRAY_DIR / "configs.json"
     result_path.write_text(json.dumps(CONFIGS, indent=2))
     print(f"\n💾 ذخیره شد: {result_path}")

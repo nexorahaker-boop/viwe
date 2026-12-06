@@ -25,8 +25,8 @@ from core.warp_pool import (
 
 
 HEALTHY_FILE = Config.BASE_DIR / "proxies" / "healthy_ports.json"
-TARGET_HEALTHY = 50     # حداقل پورت سالم که می‌خوایم همیشه داشته باشیم
-TARGET_SPARE = 15       # تعداد پورت‌های زاپاس اضافی
+TARGET_HEALTHY = 50                                                    
+TARGET_SPARE = 15                                   
 
 
 class SelfHealGuardian:
@@ -43,12 +43,12 @@ class SelfHealGuardian:
                      f"🛡️ نگهبان خودترمیم روشن | چک هر {self.check_interval}s")
         await asyncio.sleep(20)
 
-        # حلقه اصلی
+
         cycle = 0
         while self.running:
             cycle += 1
             try:
-                # هر بار: سلامت + ترمیم
+
                 await self._full_cycle(cycle)
             except Exception as e:
                 db.debug_log("self_heal", "loop", "ERROR", f"{type(e).__name__}: {e}")
@@ -59,16 +59,16 @@ class SelfHealGuardian:
         async with self._lock:
             db.debug_log("self_heal", "cycle", "START", f"چرخه {cycle}")
 
-            # ۱. اسکن IPهای فعلی
+
             await self._scan_and_save()
 
-            # ۲. اگه پورت‌های سالم کم بود، کانفیگ جدید بساز
+
             await self._ensure_spare_pool()
 
-            # ۳. اکانت‌های flood/error رو ترمیم کن
+
             await self._heal_accounts()
 
-            # ۴. wireproxyهای مرده رو راه‌اندازی مجدد
+
             await self._restart_dead_proxies()
 
             db.debug_log("self_heal", "cycle", "DONE", f"چرخه {cycle} تموم")
@@ -99,7 +99,7 @@ class SelfHealGuardian:
         }
         HEALTHY_FILE.write_text(json.dumps(data, indent=2))
 
-        # reload cache engine
+
         try:
             from core.engine import reload_healthy
             reload_healthy()
@@ -142,7 +142,7 @@ class SelfHealGuardian:
             except Exception:
                 pass
 
-        # پیدا کردن کانفیگ‌های خراب
+
         dead_configs = []
         for conf in configs:
             port = get_port_from_conf(conf)
@@ -152,17 +152,17 @@ class SelfHealGuardian:
         db.debug_log("self_heal", "spare", "INFO",
                      f"سالم {len(healthy_ports)} | خراب {len(dead_configs)} | کل {len(configs)}")
 
-        # اگه تعداد سالم کافیه، کاری نکن
+
         if len(healthy_ports) >= TARGET_HEALTHY:
             return
 
         needed = TARGET_HEALTHY - len(healthy_ports)
         db.debug_log("self_heal", "spare", "GEN", f"نیاز به {needed} کانفیگ جدید")
 
-        # حذف کانفیگ‌های خراب
+
         for conf in dead_configs[:needed]:
             try:
-                # کشتن wireproxy مربوطه
+
                 pkill = shutil.which("pkill") or "/usr/bin/pkill"
                 subprocess.run([pkill, "-f", f"wireproxy.*{conf}"],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -170,7 +170,7 @@ class SelfHealGuardian:
             except Exception:
                 pass
 
-        # ساخت جدید
+
         existing_keys = _existing_keys()
         for _ in range(needed):
             slot = find_free_slot()
@@ -193,7 +193,7 @@ class SelfHealGuardian:
                 continue
 
             phone = acc["phone"]
-            # چک کن flood_until تموم شده
+
             if acc["status"] == "flood" and acc.get("flood_until"):
                 try:
                     until = datetime.fromisoformat(acc["flood_until"])
@@ -205,9 +205,9 @@ class SelfHealGuardian:
                 except Exception:
                     pass
 
-            # اگه error هست، try جدید بزن
+
             if acc["status"] == "error":
-                # با WARP جدید تست کن
+
                 await self._retry_account(phone)
 
     async def _retry_account(self, phone):
@@ -217,7 +217,7 @@ class SelfHealGuardian:
             ss = db.get_session(phone)
             if not ss:
                 return
-            client = make_client(ss, phone=phone + "_retry")  # hash متفاوت → IP متفاوت
+            client = make_client(ss, phone=phone + "_retry")                           
             await asyncio.wait_for(client.connect(), timeout=20)
             h = await health_check(client)
             await client.disconnect()

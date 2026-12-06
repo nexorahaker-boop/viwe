@@ -13,7 +13,7 @@ LOG = Path("/root/tg_master_bot/logs/build_farm.log")
 
 TARGET = 120
 
-# 60 endpoint متفاوت
+
 ENDPOINTS = []
 for base in ["162.159.192", "162.159.193", "188.114.96", "188.114.97", "188.114.98", "188.114.99"]:
     for i in range(1, 11):
@@ -119,7 +119,7 @@ def create(port, idx):
         (d / "wireproxy.pid").write_text(str(p.pid))
         time.sleep(5)
 
-        # ۳ تلاش تست
+
         for _ in range(3):
             ip = test(port)
             if ip:
@@ -137,7 +137,7 @@ def build():
     accounts = db.get_all_accounts()
     n_acc = len(accounts)
 
-    # instanceهای موجود
+
     existing = set()
     for d in POOL.glob("w_*"):
         if not d.is_dir(): continue
@@ -154,49 +154,49 @@ def build():
     log(f"   موجود: {len(existing)} | اکانت: {n_acc}")
     log(f"═" * 60)
 
-    # شمارش
+
     ok = 0
     fail = 0
     port = 40001
 
     while True:
-        # چند instance زنده داریم؟
+
         alive_count = 0
         for d in POOL.glob("w_*"):
             if not d.is_dir(): continue
             if is_run(d):
                 alive_count += 1
 
-        # اگه به target رسیدیم
+
         if alive_count >= TARGET:
             log(f"\n🎉 به هدف رسیدیم: {alive_count}/{TARGET}")
             break
 
-        # پورت بعدی
+
         while port in existing:
             port += 1
         idx = port - 40001
 
-        # ساخت
+
         res = create(port, idx)
         if res:
             existing.add(port)
             ok += 1
             log(f"  ✅ [{ok}/{TARGET-30}] port {port} → {res['ip']} | alive: {alive_count+1}")
-            time.sleep(5)   # صبر بین registerهای موفق
+            time.sleep(5)                             
         else:
             fail += 1
             log(f"  ❌ port {port} fail #{fail}")
-            # اگه 10 تا پشت سر هم fail خورد، صبر بیشتر
+
             if fail % 10 == 0:
                 log(f"  😴 10 fail متوالی → صبر 60s")
                 time.sleep(60)
             else:
-                time.sleep(15)  # صبر بین failها
+                time.sleep(15)                  
 
         port += 1
 
-        # هر 5 instance، state رو ذخیره کن
+
         if ok % 5 == 0 and ok > 0:
             save_state()
 

@@ -22,12 +22,12 @@ from typing import Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from models import database as db
 
-# ───────── ثابت‌های فاز یادگیری ─────────
-MIN_PROBE_DURATION   = 120    # حداقل ۲ دقیقه data جمع کنیم قبل از نتیجه‌گیری
+
+MIN_PROBE_DURATION   = 120                                                   
 MAX_SHIFTS           = 20
 MIN_SHIFTS           = 2
-RECOVERY_BUFFER      = 1.15   # ۱۵٪ بافر روی زمان ریکاوری (safety margin)
-LEARNING_WINDOW      = 5      # آخرین N چرخه رو در نظر بگیر
+RECOVERY_BUFFER      = 1.15                                              
+LEARNING_WINDOW      = 5                                   
 
 
 @dataclass
@@ -67,28 +67,27 @@ class ShiftMetrics:
         return bool(self.limit_times) and bool(self.recovery_times)
 
 
-# حالت‌های اتوماتیک
 class AutoPhase:
-    IDLE      = "idle"       # هنوز شروع نشده
-    PROBE     = "probe"      # داریم زمان تا لیمیت رو می‌سنجیم
-    COOLDOWN  = "cooldown"   # صبر می‌کنیم شیفت از لیمیت دربیاد
-    TUNING    = "tuning"     # داریم پارامترها رو تنظیم می‌کنیم
-    RUNNING   = "running"    # چرخش بهینه‌شده داره اجرا میشه
+    IDLE      = "idle"                       
+    PROBE     = "probe"                                       
+    COOLDOWN  = "cooldown"                                     
+    TUNING    = "tuning"                                       
+    RUNNING   = "running"                                   
 
 
 _SMART_STATE: dict = {
-    "mode":            "manual",   # "auto" | "manual"
+    "mode":            "manual",                      
     "auto_phase":      AutoPhase.IDLE,
     "current_shift":   1,
     "next_swap_at":    None,
     "last_swap_at":    None,
     "swap_count":      0,
     "manual_rotated":  False,
-    # یادگیری
-    "metrics":         {},         # shift_id -> ShiftMetrics
-    "computed_shifts": None,       # تعداد شیفت پیشنهادی از یادگیری
-    "computed_interval_sec": None, # بازه پیشنهادی از یادگیری
-    "learning_cycles": 0,          # چند بار کامل یاد گرفتیم
+
+    "metrics":         {},                                   
+    "computed_shifts": None,                                       
+    "computed_interval_sec": None,                           
+    "learning_cycles": 0,                                   
     "phase_started_at": 0.0,
     "last_status_msg": "",
 }
@@ -137,12 +136,11 @@ class SmartScheduler:
     def __init__(self):
         self._running = False
         self._task: Optional[asyncio.Task] = None
-        # بارگذاری mode از DB
+
         saved_mode = db.get_setting("scheduler_mode", "manual")
         if saved_mode in ("auto", "manual"):
             _SMART_STATE["mode"] = saved_mode
 
-    # ─────────────── POOL helpers ───────────────────────────────────────────
 
     @staticmethod
     def _get_pool():
@@ -154,7 +152,6 @@ class SmartScheduler:
             _SMART_STATE["metrics"][shift_id] = ShiftMetrics(shift_id=shift_id)
         return _SMART_STATE["metrics"][shift_id]
 
-    # ─────────────── لیمیت detection ────────────────────────────────────────
 
     def _get_limited_ratio(self, shift_id: int) -> float:
         """نسبت اکانت‌های flood در شیفت مشخص"""
@@ -174,7 +171,6 @@ class SmartScheduler:
         POOL = self._get_pool()
         return {sid: self._get_limited_ratio(sid) for sid in range(1, POOL.num_shifts + 1)}
 
-    # ─────────────── بهینه‌سازی پارامترها ────────────────────────────────────
 
     def _compute_optimal(self) -> tuple[int, int]:
         """
@@ -187,7 +183,7 @@ class SmartScheduler:
         """
         import math
         metrics = list(_SMART_STATE["metrics"].values())
-        # فقط شیفت‌هایی که داده دارن
+
         with_data = [m for m in metrics if m.has_data]
         if not with_data:
             return self._get_pool().num_shifts, self._get_manual_interval()
@@ -199,7 +195,7 @@ class SmartScheduler:
         num_shifts  = math.ceil(cycle_total / max(avg_limit, 60))
         num_shifts  = max(MIN_SHIFTS, min(MAX_SHIFTS, num_shifts))
         interval    = int(avg_limit)
-        interval    = max(120, interval)  # حداقل ۲ دقیقه
+        interval    = max(120, interval)                 
 
         db.debug_log(
             "smart_scheduler", "compute_optimal", "OK",
@@ -230,7 +226,6 @@ class SmartScheduler:
         _SMART_STATE["learning_cycles"] += 1
         _SMART_STATE["auto_phase"] = AutoPhase.RUNNING
 
-    # ─────────────── چرخش ────────────────────────────────────────────────────
 
     async def _do_rotate(self, reason: str = "auto") -> int:
         POOL = self._get_pool()
@@ -256,7 +251,6 @@ class SmartScheduler:
     def _schedule_next(self, interval_sec: int):
         _SMART_STATE["next_swap_at"] = datetime.utcnow() + timedelta(seconds=interval_sec)
 
-    # ─────────────── LOOP اصلی ───────────────────────────────────────────────
 
     async def rotation_loop(self):
         self._running = True
@@ -264,11 +258,11 @@ class SmartScheduler:
         db.debug_log("smart_scheduler", "loop_start", "OK",
                      f"mode={_SMART_STATE['mode']} shift={POOL.active_shift}")
 
-        # initialize metrics برای همه شیفت‌ها
+
         for sid in range(1, POOL.num_shifts + 1):
             self._metrics_for(sid)
 
-        # شروع با یه interval اولیه
+
         interval = self._get_manual_interval()
         self._schedule_next(interval)
         _SMART_STATE["auto_phase"] = AutoPhase.PROBE
@@ -279,7 +273,7 @@ class SmartScheduler:
                 await asyncio.sleep(3)
                 mode = _SMART_STATE["mode"]
 
-                # ─── آپدیت وضعیت لیمیت همه شیفت‌ها ───────────────────────
+
                 if mode == "auto":
                     await self._auto_tick()
                 else:
@@ -294,7 +288,6 @@ class SmartScheduler:
 
         self._running = False
 
-    # ─────────────── Auto tick ────────────────────────────────────────────────
 
     async def _auto_tick(self):
         POOL = self._get_pool()
@@ -302,10 +295,10 @@ class SmartScheduler:
         if active == 0:
             return
 
-        # ─── بررسی وضعیت لیمیت شیفت فعلی ──────────────────────
+
         ratio = self._get_limited_ratio(active)
         m_active = self._metrics_for(active)
-        LIMIT_THRESHOLD = 0.5   # ۵۰٪ اکانت‌های شیفت flood → لیمیت شده
+        LIMIT_THRESHOLD = 0.5                                         
 
         if ratio >= LIMIT_THRESHOLD and not m_active.is_limited:
             m_active.record_limit()
@@ -315,14 +308,14 @@ class SmartScheduler:
             _SMART_STATE["last_status_msg"] = status_msg
             db.debug_log("smart_scheduler", "limit_detected", "WARN", status_msg)
 
-            # ─── بررسی شیفت‌های دیگه که ریکاوری شدن ──────────────
+
             self._check_recoveries()
 
-            # ─── چرخش فوری به شیفت بعدی ──────────────────────────
+
             new_shift = await self._do_rotate("auto:limit_hit")
             _SMART_STATE["auto_phase"] = AutoPhase.COOLDOWN
 
-            # ─── محاسبه interval بهینه اگه داده کافی داریم ────────
+
             if self._enough_data():
                 n_shifts, interval = self._compute_optimal()
                 self._apply_optimal(n_shifts, interval)
@@ -332,19 +325,19 @@ class SmartScheduler:
                 _SMART_STATE["last_status_msg"] = status
                 db.debug_log("smart_scheduler", "optimized", "OK", status)
             else:
-                # هنوز داده کافی نداریم — interval پیش‌فرض
+
                 interval = self._get_manual_interval()
                 self._schedule_next(interval)
             return
 
-        # ─── بررسی timer برای چرخش معمولی ───────────────────────
+
         if _SMART_STATE["next_swap_at"] is None:
             return
         remaining = (_SMART_STATE["next_swap_at"] - datetime.utcnow()).total_seconds()
         if remaining > 0:
             return
 
-        # ─── manual rotate قبل از timer اتفاق افتاد؟ ──────────
+
         if _SMART_STATE["manual_rotated"]:
             _SMART_STATE["manual_rotated"] = False
             interval = (_SMART_STATE.get("computed_interval_sec")
@@ -352,7 +345,7 @@ class SmartScheduler:
             self._schedule_next(interval)
             return
 
-        # ─── چرخش زمان‌بندی‌شده ─────────────────────────────────
+
         await self._do_rotate("auto:timer")
         self._check_recoveries()
         interval = (_SMART_STATE.get("computed_interval_sec")
@@ -377,7 +370,7 @@ class SmartScheduler:
                 if acc_map.get(p, {}).get("status") in ("flood", "error")
             )
             ratio = flood_count / len(phones)
-            if ratio < 0.2:  # کمتر از ۲۰٪ هنوز flood → ریکاوری شده
+            if ratio < 0.2:                                        
                 m.record_recovery()
                 db.debug_log(
                     "smart_scheduler", "recovery_detected", "OK",
@@ -389,7 +382,6 @@ class SmartScheduler:
         metrics = list(_SMART_STATE["metrics"].values())
         return sum(1 for m in metrics if m.has_data) >= 1
 
-    # ─────────────── Manual tick ──────────────────────────────────────────────
 
     async def _manual_tick(self):
         """همان رفتار scheduler.py قبلی"""
@@ -415,7 +407,6 @@ class SmartScheduler:
         await self._do_rotate("manual_timer")
         self._schedule_next(self._get_manual_interval())
 
-    # ─────────────── Rotate دستی (از handler) ────────────────────────────────
 
     async def rotate_now(self) -> int:
         """چرخش دستی فوری"""
@@ -426,7 +417,6 @@ class SmartScheduler:
         self._schedule_next(interval)
         return new
 
-    # ─────────────── Lifecycle ────────────────────────────────────────────────
 
     def start(self):
         if self._running:
@@ -442,7 +432,6 @@ class SmartScheduler:
         if self._task and not self._task.done():
             self._task.cancel()
 
-    # ─────────────── API برای handler ────────────────────────────────────────
 
     def status_text(self) -> str:
         """متن وضعیت برای نمایش در ربات"""
@@ -461,7 +450,7 @@ class SmartScheduler:
                 lines.append(f"⏱ فاصله بهینه: <b>{s['computed_interval_sec']//60} دقیقه</b>")
             lines.append(f"🔁 چرخه‌های یادگیری: <b>{s['learning_cycles']}</b>")
 
-            # آمار هر شیفت
+
             for sid, m in s["metrics"].items():
                 lim_str = f"{m.avg_limit_sec/60:.1f}م" if m.avg_limit_sec else "؟"
                 rec_str = f"{m.avg_recovery_sec/60:.1f}م" if m.avg_recovery_sec else "؟"

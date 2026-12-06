@@ -29,19 +29,19 @@ async def test_port(port):
 
 
 async def main():
-    # ۱. کشتن همه
+
     print("🛑 کشتن همه wireproxy...")
     subprocess.run(["/usr/bin/pkill", "-9", "-f", "wireproxy"],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(3)
 
-    # ۲. راه‌اندازی مجدد همه
+
     configs = sorted(POOL_DIR.glob("warp_*.conf"))
     print(f"🚀 راه‌اندازی مجدد {len(configs)} کانفیگ...")
     started = 0
     for conf in configs:
         try:
-            # پورت رو از کانفیگ بخون
+
             port = 0
             for line in conf.read_text().split("\n"):
                 if line.strip().startswith("BindAddress"):
@@ -66,7 +66,7 @@ async def main():
     print("⏳ صبر 15 ثانیه برای handshake...")
     await asyncio.sleep(15)
 
-    # ۳. تست همه
+
     print("🧪 تست همه پورت‌ها...")
     sem = asyncio.Semaphore(20)
     async def test(port):

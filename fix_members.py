@@ -17,7 +17,7 @@ async def try_join(phone, target):
             await c.disconnect()
             return phone, "NOT_AUTH"
 
-        # چک کنیم آیا resolve می‌کنه
+
         try:
             ent = await asyncio.wait_for(c.get_entity(target), timeout=10)
             await c.disconnect()
@@ -25,10 +25,10 @@ async def try_join(phone, target):
         except Exception:
             pass
 
-        # تلاش برای join
+
         target_str = Config.TARGET_CHANNEL_USERNAME or Config.TARGET_CHANNEL_ID
 
-        # اگه username داریم
+
         if Config.TARGET_CHANNEL_USERNAME:
             try:
                 await asyncio.wait_for(
@@ -44,9 +44,9 @@ async def try_join(phone, target):
                 await c.disconnect()
                 return phone, f"JOIN_FAIL:{err}"
 
-        # اگه فقط ID داریم، سعی کنیم input_entity بگیریم
+
         try:
-            # از channel_id خام
+
             target_id = Config.TARGET_CHANNEL_ID
             await asyncio.wait_for(
                 c(functions.channels.JoinChannelRequest(channel=target_id)),
@@ -74,7 +74,7 @@ async def main():
     print(f"📢 Target: {target}")
     print(f"👥 {len(accounts)} اکانت")
 
-    # فقط اکانت‌هایی که resolve نمی‌کنن
+
     print("⏳ شناسایی غیر-عضوها...")
 
     non_members = []
@@ -108,11 +108,11 @@ async def main():
         print("🎉 همه عضو هستن!")
         return
 
-    # ═══ Join non-members ═══
+
     print(f"\n⏳ Join {len(non_members)} اکانت به کانال...")
     print(f"   (target: {target})")
 
-    join_sem = asyncio.Semaphore(3)  # کم برای جلوگیری از flood
+    join_sem = asyncio.Semaphore(3)                            
     joined = 0
     failed = 0
 
@@ -126,7 +126,7 @@ async def main():
             else:
                 failed += 1
                 print(f"  ❌ {phone}: {result}")
-            await asyncio.sleep(2)  # صبر بین joinها
+            await asyncio.sleep(2)                  
 
     await asyncio.gather(*[do_join(p) for p in non_members])
 
