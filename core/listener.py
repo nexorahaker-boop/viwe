@@ -49,8 +49,10 @@ class MultiTargetListener:
         self.is_running = True
         db.debug_log("listener", "start", "OK", f"workers={self.num_workers}")
 
+        # pool init رو در background میندازیم — workers بلافاصله شروع میکنن
+        # هر worker موقع نیاز، اکانت رو از pool میگیره (lazy connect)
         if not POOL._initialized:
-            await POOL.init()
+            spawn(POOL.init())
 
         try:
             from core.smart_scheduler import get_smart_scheduler
@@ -251,21 +253,27 @@ class MultiTargetListener:
 
         t0 = _time.time()
 
-        # کل زمان ویو زدن نباید از MAX_POST_AGE بگذره، وگرنه پیام‌های بعدی skip میشن
-        total_budget = max(MAX_POST_AGE - 8, 5)           # مثلاً 22 ثانیه از 30
-        base_delay   = total_budget / max(n, 1)
-        base_delay   = max(min(base_delay, 4.0), 0.4)      # بین 0.4 تا 4 ثانیه
+        # ویوها موازی میزنیم — هر اکانت یه stagger کوچیک داره تا یکجا flood نزنن
+        # stagger: بین 0 تا 1.5 ثانیه برای هر اکانت (بر اساس indexش)
+        stagger_step = min(1.5 / max(n, 1), 0.3)  # حداکثر 0.3 ثانیه بین هر اکانت
 
-        # یکی یکی ویو میزنه — هر اکانت بعد از قبلی، با یه تاخیر (تطبیقی با تعداد اکانت)
-        results = []
-        for phone in eligible:
+        async def _view_with_stagger(idx: int, phone: str):
+            await asyncio.sleep(idx * stagger_step)
             try:
-                r = await self._view_one(phone, msg_id)
-                results.append(r)
+                return await self._view_one(phone, msg_id)
             except Exception as e:
-                results.append((f"OUT:{type(e).__name__}", phone))
-            jitter = random.uniform(base_delay * 0.6, base_delay * 1.4)
-            await asyncio.sleep(jitter)
+                return (f"OUT:{type(e).__name__}", phone)
+
+        raw = await asyncio.gather(
+            *[_view_with_stagger(i, p) for i, p in enumerate(eligible)],
+            return_exceptions=True,
+        )
+        results = []
+        for r in raw:
+            if isinstance(r, Exception):
+                results.append((f"OUT:{type(r).__name__}", "?"))
+            else:
+                results.append(r)
 
         reasons = Counter()
         suc = 0
@@ -419,8 +427,9 @@ class GroupListener:
         db.debug_log("group_listener", "start", "OK",
                      f"groups={self._gids} | mode={self.mode} | workers={self.num_workers}")
 
+        # pool init در background — workers بلافاصله شروع میکنن
         if not POOL._initialized:
-            await POOL.init()
+            spawn(POOL.init())
 
         try:
             from core.smart_scheduler import get_smart_scheduler
@@ -700,17 +709,26 @@ class GroupListener:
         n  = len(phones)
         t0 = _time.time()
 
-        base_delay = max(min(10.0 / max(n, 1), 2.5), 0.3)
+        # ویوها موازی — stagger کوچیک بین هر اکانت
+        stagger_step = min(1.5 / max(n, 1), 0.3)
 
-        # یکی یکی read می‌کنه با تاخیر تطبیقی بین هر اکانت
-        results = []
-        for phone in phones:
+        async def _read_with_stagger(idx: int, phone: str):
+            await asyncio.sleep(idx * stagger_step)
             try:
-                r = await self._read_one(phone, gid, msg_id)
-                results.append(r)
+                return await self._read_one(phone, gid, msg_id)
             except Exception as e:
-                results.append((f"OUT:{type(e).__name__}", phone))
-            await asyncio.sleep(random.uniform(base_delay * 0.6, base_delay * 1.4))
+                return (f"OUT:{type(e).__name__}", phone)
+
+        raw = await asyncio.gather(
+            *[_read_with_stagger(i, p) for i, p in enumerate(phones)],
+            return_exceptions=True,
+        )
+        results = []
+        for r in raw:
+            if isinstance(r, Exception):
+                results.append((f"OUT:{type(r).__name__}", "?"))
+            else:
+                results.append(r)
 
         reasons, suc = Counter(), 0
         for r in results:

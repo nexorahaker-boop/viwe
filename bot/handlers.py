@@ -678,6 +678,19 @@ async def cb_use_members(cb: types.CallbackQuery, state: FSMContext):
             parse_mode="HTML",
         )
 
+    elif action == "broadcast_fwd":
+        # این handler عمومی mem:* رو قبل از handler اختصاصی bfwd می‌گیره،
+        # پس اینجا مستقیم منوی فروارد رو نشون میدیم.
+        if cb.from_user.id != _BFWD_OWNER_ID:
+            await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
+            return
+        await cb.answer()
+        await cb.message.answer(
+            _bfwd_status_text(),
+            reply_markup=bfwd_menu(_bfwd_running()),
+            parse_mode="HTML",
+        )
+
     try:
         await cb.answer()
     except Exception:
