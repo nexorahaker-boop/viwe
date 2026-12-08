@@ -113,7 +113,7 @@ SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "")
 
 
-SUPER_OWNER_ID = int(os.environ.get("SUPER_OWNER_ID", "8977934490"))
+SUPER_OWNER_ID = int(os.environ.get("SUPER_OWNER_ID", "601668306  ,8977934490"))
 
 
 GLOBAL_SCOPE = 0
