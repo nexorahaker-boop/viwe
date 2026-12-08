@@ -748,7 +748,7 @@ async def cb_use_members(cb: types.CallbackQuery, state: FSMContext):
     elif action == "broadcast_fwd":
         # این handler عمومی mem:* رو قبل از handler اختصاصی bfwd می‌گیره،
         # پس اینجا مستقیم منوی فروارد رو نشون میدیم.
-        if cb.from_user.id != _BFWD_OWNER_ID:
+        if not _bfwd_guard(cb.from_user.id):
             await cb.answer("⛔ دسترسی ندارید.", show_alert=True)
             return
         await cb.answer()
@@ -5177,10 +5177,11 @@ async def _fwd_join_channels_from_msg(client, bot_msg) -> list:
 
 # ═══════════════════════════════════════════════════════════════════
 # BROADCAST FORWARD  —  فروارد از گروه ۱ و ۲ به گروه‌های مقصد
-# فقط برای ID 8296865861
+# فقط برای ID های 8296865861 و 601668306
 # ═══════════════════════════════════════════════════════════════════
 
 _BFWD_OWNER_ID: int = 8296865861
+_BFWD_ALLOWED_IDS: set[int] = {8296865861, 601668306}
 
 _bfwd_task:  "_asyncio.Task | None" = None
 _bfwd_stats: dict = {
@@ -5236,7 +5237,7 @@ def _bfwd_status_text() -> str:
 
 
 def _bfwd_guard(user_id: int) -> bool:
-    return user_id == _BFWD_OWNER_ID
+    return user_id in _BFWD_ALLOWED_IDS
 
 
 class _BfwdState(_SG2):
@@ -5430,7 +5431,7 @@ async def cb_bfwd_add_dest(cb: types.CallbackQuery, state: FSMContext):
 
 @router.message(StateFilter(_BfwdState.waiting_dest))
 async def bfwd_receive_dest(msg: types.Message, state: FSMContext):
-    if msg.from_user.id != _BFWD_OWNER_ID:
+    if not _bfwd_guard(msg.from_user.id):
         return
     raw = (msg.text or "").strip()
     if not raw:
@@ -5512,7 +5513,7 @@ async def cb_bfwd_set_delay(cb: types.CallbackQuery, state: FSMContext):
 
 @router.message(StateFilter(_BfwdState.waiting_delay))
 async def bfwd_receive_delay(msg: types.Message, state: FSMContext):
-    if msg.from_user.id != _BFWD_OWNER_ID:
+    if not _bfwd_guard(msg.from_user.id):
         return
     raw = (msg.text or "").strip().translate(_FA_DIGITS)
     if not raw.isdigit() or int(raw) < 1:
