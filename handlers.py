@@ -18,6 +18,7 @@ from bot.keyboards import (
     main_menu, status_menu, accounts_menu, accounts_list_kb,
     stats_menu, settings_menu, group_menu, confirm_menu,
     cancel_menu, view_toggle_menu, shift_select_menu, shift_timing_menu,
+    view_activation_menu,
 )
 from bot.states import AddAccount, SetShiftTiming, SetGroup
 
@@ -148,18 +149,79 @@ async def show_status(msg: types.Message):
 
 
 @router.message(F.text.startswith("🎬"))
-async def show_view_toggle(msg: types.Message):
+async def show_view_activation(msg: types.Message):
     if not await guard(msg): return
     from core.listener import is_view_paused
     paused     = is_view_paused()
     status_txt = "🔴 متوقف" if paused else "🟢 فعال"
+    group_id   = _get_group_id()
     await msg.answer(
-        f"🎬 <b>کنترل ویو زدن</b>\n"
+        f"🎬 <b>فعالسازی ویو</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-        f"وضعیت فعلی: <b>{status_txt}</b>\n",
-        reply_markup=view_toggle_menu(paused),
+        f"🎯 گروه هدف: <code>{db.fmt_group(group_id)}</code>\n"
+        f"📡 وضعیت ویو: <b>{status_txt}</b>\n\n"
+        f"از این بخش گروه هدف، کنترل ویو، وضعیت زنده،\n"
+        f"آمار و چرخش شیفت رو مدیریت کن.",
+        reply_markup=view_activation_menu(),
         parse_mode="HTML",
     )
+
+
+@router.callback_query(F.data.startswith("va:"))
+async def cb_view_activation(cb: types.CallbackQuery):
+    action = cb.data.split(":")[1]
+
+    if action == "group":
+        group_id = _get_group_id()
+        await cb.message.edit_text(
+            f"🎯 <b>گروه هدف</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"🆔 آیدی: <code>{db.fmt_group(group_id)}</code>\n\n"
+            f"👇 گزینه مورد نظر:",
+            reply_markup=group_menu(),
+            parse_mode="HTML",
+        )
+        await cb.answer()
+
+    elif action == "view_toggle":
+        from core.listener import is_view_paused
+        paused     = is_view_paused()
+        status_txt = "🔴 متوقف" if paused else "🟢 فعال"
+        await cb.message.edit_text(
+            f"🎬 <b>کنترل ویو زدن</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"وضعیت فعلی: <b>{status_txt}</b>\n",
+            reply_markup=view_toggle_menu(paused),
+            parse_mode="HTML",
+        )
+        await cb.answer()
+
+    elif action == "status":
+        await cb.message.edit_text(
+            _status_text(),
+            reply_markup=status_menu(),
+            parse_mode="HTML",
+        )
+        await cb.answer()
+
+    elif action == "stats":
+        await cb.message.edit_text(
+            "📈 <b>آمار پیشرفته</b>\n━━━━━━━━━━━━━━━━━━━━━━\n\n👇 گزینه مورد نظر:",
+            reply_markup=stats_menu(),
+            parse_mode="HTML",
+        )
+        await cb.answer()
+
+    elif action == "rotate":
+        from core.scheduler import rotate_now
+        try:
+            await rotate_now()
+            await cb.answer("🔄 چرخش شیفت انجام شد", show_alert=True)
+        except Exception as e:
+            await cb.answer(f"❌ خطا: {e}", show_alert=True)
+
+    else:
+        await cb.answer()
 
 
 @router.callback_query(F.data.startswith("view:"))

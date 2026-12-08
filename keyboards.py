@@ -10,7 +10,7 @@ def main_menu():
         keyboard=[
             [KeyboardButton(text="➕ افزودن اکانت"),  KeyboardButton(text="📊 وضعیت زنده")],
             [KeyboardButton(text="👥 مدیریت اکانت‌ها"), KeyboardButton(text="📈 آمار پیشرفته")],
-            [KeyboardButton(text="🎬 روشن/خاموش ویو"),  KeyboardButton(text="🔄 چرخش دستی")],
+            [KeyboardButton(text="🎬 فعالسازی ویو"),     KeyboardButton(text="🔄 چرخش دستی")],
             [KeyboardButton(text="⚙️ تنظیمات"),         KeyboardButton(text="📢 کانال هدف")],
             [KeyboardButton(text="❓ راهنما")],
         ],
@@ -130,6 +130,17 @@ def channel_menu():
         [InlineKeyboardButton(text="📊 چک عضویت‌ها",         callback_data="ch:check")],
         [InlineKeyboardButton(text="📢 نمایش کانال فعلی",    callback_data="ch:info")],
         [InlineKeyboardButton(text="🔙 برگشت",                callback_data="menu:main")],
+    ])
+
+
+def view_activation_menu():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎯 گروه هدف",       callback_data="va:group")],
+        [InlineKeyboardButton(text="🎬 روشن/خاموش ویو", callback_data="va:view_toggle")],
+        [InlineKeyboardButton(text="📊 وضعیت زنده",     callback_data="va:status")],
+        [InlineKeyboardButton(text="📈 آمار پیشرفته",   callback_data="va:stats")],
+        [InlineKeyboardButton(text="🔄 چرخش شیفت",      callback_data="va:rotate")],
+        [InlineKeyboardButton(text="🔙 برگشت",          callback_data="menu:main")],
     ])
 
 
