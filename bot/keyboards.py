@@ -211,8 +211,32 @@ def settings_menu() -> InlineKeyboardMarkup:
     b.button(text="🔒 تنظیمات ضد لیمیت",       callback_data="set:viewguard")
     b.button(text="🛡️ وضعیت نگهبان",           callback_data="set:guardian")
     b.button(text="💾 بکاپ",                    callback_data="set:backup")
+    b.button(text="🌐 تنظیمات WARP",            callback_data="set:warp")
     b.button(text="🔙 برگشت",                   callback_data="menu:main")
     b.adjust(1)
+    return b.as_markup()
+
+
+def warp_menu(enabled: bool) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    if enabled:
+        b.button(text="⏸️ خاموش کردن WARP", callback_data="warp:toggle_off")
+    else:
+        b.button(text="▶️ روشن کردن WARP",  callback_data="warp:toggle_on")
+    b.button(text="🔢 تعداد پروکسی هدف",   callback_data="warp:set_target")
+    b.button(text="📊 وضعیت استخر",         callback_data="warp:status")
+    b.button(text="🔄 بروزرسانی",           callback_data="warp:refresh")
+    b.button(text="🔙 برگشت",               callback_data="menu:settings")
+    b.adjust(1)
+    return b.as_markup()
+
+
+def warp_target_menu() -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    for n in (5, 10, 20, 30, 50):
+        b.button(text=f"{n}", callback_data=f"warp:target:{n}")
+    b.button(text="🔙 برگشت", callback_data="warp:refresh")
+    b.adjust(5, 1)
     return b.as_markup()
 
 
