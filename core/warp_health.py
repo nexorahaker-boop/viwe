@@ -13,6 +13,9 @@ from core.warp_pool import (
 )
 
 
+MAP_FILE = Config.PROXY_DIR / "account_proxy.json"
+
+
 class WarpGuardian:
     def __init__(self, check_interval=120, target=75):
         self.check_interval = check_interval
@@ -29,9 +32,40 @@ class WarpGuardian:
                 await self._full_check()
                 await self._fill_gaps()
                 await self._ensure_running()
+                await self._redist()
             except Exception as e:
                 db.debug_log("warp_health", "loop", "ERROR", f"{type(e).__name__}: {e}")
             await asyncio.sleep(self.check_interval)
+
+    async def _redist(self):
+                                                                        
+        import json
+        configs = [c for c in get_all_configs() if self._is_running(c)]
+        if not configs:
+            return
+        try:
+            accounts = await asyncio.get_event_loop().run_in_executor(
+                None, db.get_all_accounts
+            )
+        except Exception as e:
+            db.debug_log("warp_health", "redist", "ERROR", f"{e}")
+            return
+        if not accounts:
+            return
+
+        proxies = [{
+            "source": "warp", "proxy_type": "socks5",
+            "addr": "127.0.0.1", "port": get_port_from_conf(c),
+        } for c in configs]
+
+        mapping = {acc["phone"]: proxies[i % len(proxies)]
+                   for i, acc in enumerate(accounts)}
+        try:
+            MAP_FILE.write_text(json.dumps(mapping, indent=2, ensure_ascii=False))
+            db.debug_log("warp_health", "redist", "OK",
+                         f"{len(accounts)} اکانت روی {len(proxies)} پروکسی")
+        except Exception as e:
+            db.debug_log("warp_health", "redist", "ERROR", f"{e}")
 
     async def _full_check(self):
         configs = get_all_configs()

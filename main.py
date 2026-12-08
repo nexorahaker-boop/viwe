@@ -33,6 +33,25 @@ register_handlers(dp)
 _bg_tasks: set = set()
 
 
+async def warp_guardian_task():
+                                                                            
+    enabled = await asyncio.to_thread(db.get_setting, "warp_enabled", "1")
+    if enabled != "1":
+        log.info("🌐 WARP غیرفعاله (warp_enabled=0) — رد شد")
+        return
+    try:
+        target = int(await asyncio.to_thread(db.get_setting, "warp_pool_target", "10"))
+    except Exception:
+        target = 10
+    try:
+        from core.warp_health import WarpGuardian
+        guardian = WarpGuardian(check_interval=120, target=target)
+        log.info(f"🌐 WARP Guardian روشن شد | هدف استخر: {target}")
+        await guardian.start()
+    except Exception as e:
+        log.exception(f"warp_guardian_task: {e}")
+
+
 async def group_listener_watchdog():
     from core.listener import ensure_group_listener
     await asyncio.sleep(25)
@@ -267,6 +286,16 @@ async def on_startup():
         log.info("🧹 Webhook قبلی پاک شد")
     except Exception as e:
         log.warning(f"delete_webhook: {e}")
+
+    wg = spawn(warp_guardian_task())
+    _bg_tasks.add(wg)
+    wg.add_done_callback(_bg_tasks.discard)
+
+    enabled = await asyncio.to_thread(db.get_setting, "warp_enabled", "1")
+    if enabled == "1" and not list((Config.PROXY_DIR / "warp_pool").glob("warp_*.conf")):
+                                                                                 
+        log.info("🌐 استخر WARP خالیه — ۲۰ ثانیه صبر برای ساخت اولیه...")
+        await asyncio.sleep(20)
 
     spawn(boot_pool_and_listener())
     spawn(_boot_fixed_channel_listener())
