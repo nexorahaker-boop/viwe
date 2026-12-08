@@ -42,6 +42,7 @@ from bot.keyboards import (
     bfwd_menu,
     bfwd_dest_list_menu,
     view_activation_menu,
+    warp_menu, warp_target_menu,
 )
 from bot.states import AddAccount, SetShiftTiming, SetGroup, SetGroup2, UseMembers, StartBotWizard, FixedChannel, EditProfiles, GetLoginCode
 from core.tasks import spawn
@@ -2285,6 +2286,23 @@ async def cb_settings(cb: types.CallbackQuery, state: FSMContext):
     elif data == "guardian":
         await cb.answer("🛡️ نگهبان هر ۶۰ ثانیه چک می‌کنه", show_alert=True)
 
+    elif data == "warp":
+        enabled = db.get_setting("warp_enabled", "1") == "1"
+        target  = db.get_setting("warp_pool_target", "10")
+        from core.warp_pool import get_all_configs
+        count = len(get_all_configs())
+        await cb.message.edit_text(
+            f"🌐 <b>تنظیمات WARP</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"وضعیت: <b>{'🟢 روشن' if enabled else '🔴 خاموش'}</b>\n"
+            f"🎯 هدف استخر: <b>{target}</b>\n"
+            f"📦 کانفیگ موجود: <b>{count}</b>\n\n"
+            f"👇 گزینه مورد نظر:",
+            reply_markup=warp_menu(enabled),
+            parse_mode="HTML",
+        )
+        await cb.answer()
+
     elif data == "backup":
         try:
             from core.backup import create_backup
@@ -4115,6 +4133,93 @@ class _VGState(StatesGroup):
     waiting_daily_quota  = State()
     waiting_gap          = State()
     waiting_start_delay  = State()
+
+
+async def _warp_panel_text_and_kb():
+    enabled = db.get_setting("warp_enabled", "1") == "1"
+    target  = db.get_setting("warp_pool_target", "10")
+    from core.warp_pool import get_all_configs
+    count = len(get_all_configs())
+    text = (
+        f"🌐 <b>تنظیمات WARP</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"وضعیت: <b>{'🟢 روشن' if enabled else '🔴 خاموش'}</b>\n"
+        f"🎯 هدف استخر: <b>{target}</b>\n"
+        f"📦 کانفیگ موجود: <b>{count}</b>\n\n"
+        f"👇 گزینه مورد نظر:"
+    )
+    return text, warp_menu(enabled)
+
+
+@router.callback_query(F.data.startswith("warp:"))
+async def cb_warp_settings(cb: types.CallbackQuery):
+    if not await guard_cb(cb): return
+    parts  = cb.data.split(":")
+    action = parts[1]
+
+    if action == "toggle_off":
+        db.set_setting("warp_enabled", "0")
+        await cb.answer("⏸️ WARP خاموش شد (اثرش بعد از ری‌استارت ربات)", show_alert=True)
+        text, kb = await _warp_panel_text_and_kb()
+        await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+
+    elif action == "toggle_on":
+        db.set_setting("warp_enabled", "1")
+        await cb.answer("▶️ WARP روشن شد (اثرش بعد از ری‌استارت ربات)", show_alert=True)
+        text, kb = await _warp_panel_text_and_kb()
+        await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+
+    elif action == "set_target":
+        await cb.message.edit_text(
+            "🔢 <b>تعداد پروکسی هدف</b>\n\n"
+            "تعداد کانفیگ WARP که نگهبان باید بسازه و نگه داره رو انتخاب کن:",
+            reply_markup=warp_target_menu(),
+            parse_mode="HTML",
+        )
+        await cb.answer()
+
+    elif action == "target" and len(parts) > 2:
+        try:
+            n = int(parts[2])
+            db.set_setting("warp_pool_target", str(n))
+            await cb.answer(f"✅ هدف استخر روی {n} تنظیم شد", show_alert=True)
+        except Exception as e:
+            await cb.answer(f"❌ خطا: {e}", show_alert=True)
+        text, kb = await _warp_panel_text_and_kb()
+        await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+
+    elif action == "status":
+        from core.warp_pool import get_all_configs, get_port_from_conf
+        import subprocess
+        configs = get_all_configs()
+        lines = []
+        for c in configs[:20]:
+            port = get_port_from_conf(c)
+            try:
+                r = subprocess.run(["pgrep", "-f", f"wireproxy.*{c.name}"],
+                                    capture_output=True, timeout=3)
+                alive = r.returncode == 0
+            except Exception:
+                alive = False
+            lines.append(f"  {'🟢' if alive else '🔴'} {c.name} → پورت {port}")
+        more = f"\n... و {len(configs)-20} تای دیگه" if len(configs) > 20 else ""
+        await cb.message.edit_text(
+            f"📊 <b>وضعیت استخر WARP</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"📦 مجموع: <b>{len(configs)}</b>\n\n"
+            + ("\n".join(lines) if lines else "هیچ کانفیگی ساخته نشده") + more,
+            reply_markup=warp_menu(db.get_setting("warp_enabled", "1") == "1"),
+            parse_mode="HTML",
+        )
+        await cb.answer()
+
+    elif action == "refresh":
+        text, kb = await _warp_panel_text_and_kb()
+        await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await cb.answer("🔄 بروزرسانی شد")
+
+    else:
+        await cb.answer()
 
 
 @router.callback_query(F.data == "menu:settings")
