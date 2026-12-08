@@ -148,6 +148,20 @@ async def show_status(msg: types.Message):
     await msg.answer(_status_text(), reply_markup=status_menu(), parse_mode="HTML")
 
 
+@router.message(F.text.startswith("🎯"))
+async def show_group(msg: types.Message):
+    if not await guard(msg): return
+    group_id = _get_group_id()
+    await msg.answer(
+        f"🎯 <b>گروه هدف</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"🆔 آیدی: <code>{db.fmt_group(group_id)}</code>\n\n"
+        f"👇 گزینه مورد نظر:",
+        reply_markup=group_menu(),
+        parse_mode="HTML",
+    )
+
+
 @router.message(F.text.startswith("🎬"))
 async def show_view_activation(msg: types.Message):
     if not await guard(msg): return
@@ -615,6 +629,7 @@ async def cb_settings(cb: types.CallbackQuery, state: FSMContext):
             reply_markup=warp_menu(enabled),
             parse_mode="HTML",
         )
+        await cb.answer()
 
     elif data == "backup":
         try:
