@@ -12,10 +12,23 @@ from core.pool import POOL
 from core.entity import resolve_group_entity
 from core.view_guard import VIEW_GUARD
 
-from telethon.errors import FloodWaitError
+from telethon.errors import (
+    FloodWaitError,
+    UserAlreadyParticipantError,
+    ChannelPrivateError,
+    UserBannedInChannelError,
+    ChatAdminRequiredError,
+)
 from core.tasks import spawn
 
 _VIEW_PAUSED = False
+
+# ── forced-join state ────────────────────────────────────────────────────────
+# key: (phone, str(gid))  value: True  → این جفت قبلاً join شده، نیازی به detect نیست
+_FJ_JOINED: dict[tuple, bool] = {}
+# key: (phone, str(gid))  value: timestamp  → آخرین بار که detect flow اجرا شد
+_FJ_LAST_DETECT: dict[tuple, float] = {}
+_FJ_DETECT_COOLDOWN = 120.0   # ثانیه — بین دو detect پشت‌سرهم برای یه اکانت/گروه
 _ENTITY_CACHE = {}
 _PHONE_LOCKS = {}
 MAX_POST_AGE = 45                    
@@ -649,6 +662,172 @@ class GroupListener:
         db.update_account_status(phone, "flood", r["error"], u)
         return (f"FLOOD:{r['flood']}", phone)
 
+    # ── forced-join helpers ──────────────────────────────────────────────────
+
+    @staticmethod
+    def _fj_is_access_error(err_str: str) -> bool:
+        """برگرده True اگه خطا نشون‌دهنده‌ی عدم عضویت در گروه باشه."""
+        lower = err_str.lower()
+        ACCESS_SIGNALS = (
+            "channelprivate", "channel_private",
+            "chatforbidden",  "chat_forbidden",
+            "usernot",        "not_a_member",
+            "notamember",     "participant",
+            "not in this chat",
+        )
+        return any(s in lower for s in ACCESS_SIGNALS)
+
+    async def _fj_ensure_joined(self, c, ent, phone: str, gid) -> tuple[bool, str]:
+        """
+        اول membership ساده چک می‌کنه.
+        اگه عضو نبود:
+          ۱. JoinChannelRequest می‌زنه (گروه‌های عمومی/لینک‌دار)
+          ۲. اگه گروه forced-join داشت (JoinChannelRequest رد شد)،
+             detect flow رو اجرا می‌کنه: یه . می‌فرسته، پیام بات رو پیدا
+             می‌کنه، دکمه‌های لینک‌دار رو می‌زنه.
+        """
+        from telethon.tl.functions.channels import JoinChannelRequest
+        import time as _t
+
+        fj_key = (phone, str(gid))
+
+        # اگه قبلاً join تأیید شده — سریع خارج می‌شیم
+        if _FJ_JOINED.get(fj_key):
+            return True, "cached_joined"
+
+        # --- بررسی membership ---
+        try:
+            perms = await asyncio.wait_for(c.get_permissions(ent), timeout=8)
+            if perms and getattr(perms, "is_banned", False):
+                return False, "banned"
+            if perms:
+                _FJ_JOINED[fj_key] = True
+                return True, "already_member"
+        except Exception:
+            pass  # ادامه می‌دیم
+
+        # --- تلاش JoinChannelRequest معمولی ---
+        try:
+            await asyncio.wait_for(c(JoinChannelRequest(ent)), timeout=15)
+            await asyncio.sleep(2)
+            _FJ_JOINED[fj_key] = True
+            db.debug_log("listener", "fj_join", "OK",
+                         f"{phone} → {gid}: JoinChannelRequest موفق")
+            return True, "joined"
+        except UserAlreadyParticipantError:
+            _FJ_JOINED[fj_key] = True
+            return True, "already_member"
+        except FloodWaitError as exc:
+            return False, f"FloodWait:{exc.seconds}"
+        except (UserBannedInChannelError, ChatAdminRequiredError) as exc:
+            return False, f"perm:{type(exc).__name__}"
+        except ChannelPrivateError:
+            # گروه خصوصیه، ادامه می‌دیم سراغ detect
+            pass
+        except Exception as exc:
+            err_txt = str(exc).lower()
+            if "already" in err_txt and "participant" in err_txt:
+                _FJ_JOINED[fj_key] = True
+                return True, "already_member"
+            # ممکنه forced-join باشه — ادامه می‌دیم
+
+        # --- Forced-join detect flow ---
+        now = _t.time()
+        last_detect = _FJ_LAST_DETECT.get(fj_key, 0)
+        if now - last_detect < _FJ_DETECT_COOLDOWN:
+            return False, "fj_cooldown"
+
+        _FJ_LAST_DETECT[fj_key] = now
+
+        try:
+            sent = await asyncio.wait_for(
+                c.send_message(ent, "."), timeout=15)
+        except Exception as exc:
+            db.debug_log("listener", "fj_detect", "WARN",
+                         f"{phone} → {gid}: send trigger fail: {type(exc).__name__}: {str(exc)[:80]}")
+            return False, f"fj_send_fail:{type(exc).__name__}"
+
+        await asyncio.sleep(4)  # بات نیاز داره جواب بده
+
+        # پیام بات رو پیدا می‌کنیم
+        bot_msg = None
+        try:
+            me = await asyncio.wait_for(c.get_me(), timeout=8)
+            my_id = me.id
+            async for msg in c.iter_messages(ent, limit=12):
+                msg_time = msg.date.timestamp() if msg.date else 0
+                if now - msg_time > 20:
+                    break
+                if not msg.buttons:
+                    continue
+                raw = msg.raw_text or ""
+                matched = (
+                    f"@{phone}" in raw
+                    or str(my_id) in raw
+                )
+                if not matched and msg.entities:
+                    for ent_obj in msg.entities:
+                        t = type(ent_obj).__name__
+                        if "MentionName" in t or "Mention" in t:
+                            if getattr(ent_obj, "user_id", None) == my_id:
+                                matched = True
+                                break
+                # اگه مچ نشد ولی بات forced-join شناخته‌شده‌ایه، قبول می‌کنیم
+                if not matched:
+                    sender = getattr(msg, "sender", None)
+                    uname  = getattr(sender, "username", "") or ""
+                    if uname.lower() in {"vornixbazarbot", "viewcenterjoin_bot"}:
+                        matched = True
+                if matched:
+                    bot_msg = msg
+                    break
+        except Exception as exc:
+            db.debug_log("listener", "fj_detect", "WARN",
+                         f"{phone} → {gid}: iter_messages fail: {type(exc).__name__}")
+
+        # پیام trigger خودمون رو پاک می‌کنیم (اختیاری، نویز کم می‌کنه)
+        try:
+            await asyncio.wait_for(c.delete_messages(ent, [sent.id]), timeout=8)
+        except Exception:
+            pass
+
+        if bot_msg is None:
+            db.debug_log("listener", "fj_detect", "SKIP",
+                         f"{phone} → {gid}: بات forced-join پیدا نشد")
+            return False, "fj_no_bot"
+
+        # دکمه‌های لینک‌دار رو می‌زنیم
+        joined_channels: list[str] = []
+        for row in bot_msg.buttons:
+            for btn in row:
+                url = getattr(btn, "url", None)
+                if not url:
+                    continue
+                if "t.me" not in url and "telegram.me" not in url:
+                    continue
+                try:
+                    ch_ent = await asyncio.wait_for(c.get_entity(url), timeout=12)
+                    await asyncio.wait_for(c(JoinChannelRequest(ch_ent)), timeout=15)
+                    joined_channels.append(url)
+                    await asyncio.sleep(2)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as je:
+                    db.debug_log("listener", "fj_btn_join", "WARN",
+                                 f"{phone}: {url}: {type(je).__name__}: {str(je)[:80]}")
+
+        if joined_channels:
+            _FJ_JOINED[fj_key] = True
+            db.debug_log("listener", "fj_detect", "OK",
+                         f"{phone} → {gid}: جوین {len(joined_channels)} کانال از forced-join")
+            return True, f"fj_joined:{len(joined_channels)}"
+
+        db.debug_log("listener", "fj_detect", "WARN",
+                     f"{phone} → {gid}: بات پیدا شد ولی هیچ لینکی نزد")
+        return False, "fj_no_links"
+
+    # ── main read ────────────────────────────────────────────────────────────
+
     async def _read_one(self, phone: str, gid, msg_id: int):
         lock = _GROUP_PHONE_LOCKS.setdefault((phone, str(gid)), asyncio.Lock())
         async with lock:
@@ -671,6 +850,25 @@ class GroupListener:
                 from core.engine import instant_view, instant_read
                 mode = self.mode
 
+                # ── forced-join guard ──────────────────────────────────────
+                # اگه این (phone, gid) هنوز تأیید‌شده نیست، membership چک کن
+                fj_key = (phone, str(gid))
+                if not _FJ_JOINED.get(fj_key):
+                    ok_join, join_reason = await self._fj_ensure_joined(c, ent, phone, gid)
+                    if not ok_join:
+                        db.debug_log("listener", "fj_guard", "SKIP",
+                                     f"{phone} → {gid}: {join_reason}")
+                        return (f"FJ:{join_reason[:20]}", phone)
+                    # entity cache رو invalidate می‌کنیم چون بعد از join ممکنه
+                    # object فرق کنه
+                    if join_reason not in ("cached_joined", "already_member"):
+                        try:
+                            ent = await resolve_group_entity(c, gid, timeout=8)
+                            _GROUP_ENTITY_CACHE[key] = ent
+                        except Exception:
+                            pass
+                # ──────────────────────────────────────────────────────────
+
                 if mode in ("view", "both"):
                     try:
                         r = await asyncio.wait_for(instant_view(c, ent, [msg_id]), timeout=10)
@@ -681,7 +879,12 @@ class GroupListener:
                     elif "flood" in r:
                         return self._flood(phone, r)
                     else:
-                        return (f"V:{str(r.get('error', ''))[:24]}", phone)
+                        err_str = str(r.get("error", ""))
+                        # اگه بعد از join هم access error گرفتیم، cache رو پاک
+                        # می‌کنیم تا دفعه‌ی بعد دوباره چک بشه
+                        if self._fj_is_access_error(err_str):
+                            _FJ_JOINED.pop(fj_key, None)
+                        return (f"V:{err_str[:24]}", phone)
 
                 if mode in ("read", "both"):
                     try:

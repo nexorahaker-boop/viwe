@@ -8,11 +8,10 @@ from aiogram.utils.keyboard import ReplyKeyboardBuilder, InlineKeyboardBuilder
 
 def main_menu() -> ReplyKeyboardMarkup:
     b = ReplyKeyboardBuilder()
-    b.row(KeyboardButton(text="➕ افزودن اکانت"),   KeyboardButton(text="📊 وضعیت زنده"))
-    b.row(KeyboardButton(text="👥 مدیریت اکانت‌ها"), KeyboardButton(text="📈 آمار پیشرفته"))
-    b.row(KeyboardButton(text="🎬 روشن/خاموش ویو"),  KeyboardButton(text="🔄 چرخش دستی"))
-    b.row(KeyboardButton(text="⚙️ تنظیمات"),          KeyboardButton(text="🎯 گروه هدف"))
-    b.row(KeyboardButton(text="🤖 استفاده از ممبرها"), KeyboardButton(text="🔢 دریافت کد ورود"))
+    b.row(KeyboardButton(text="👥 مدیریت اکانت‌ها"), KeyboardButton(text="⚙️ تنظیمات"))
+    b.row(KeyboardButton(text="🔢 دریافت کد ورود"))
+    b.row(KeyboardButton(text="🤖 استفاده از ممبرها"))
+    b.row(KeyboardButton(text="🎬 فعالسازی ویو"))
     b.row(KeyboardButton(text="❓ راهنما"))
     return b.as_markup(resize_keyboard=True)
 
@@ -134,6 +133,19 @@ def view_toggle_menu(current_paused: bool) -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
+def view_activation_menu() -> InlineKeyboardMarkup:
+                                                                      
+    b = InlineKeyboardBuilder()
+    b.button(text="🎯 گروه هدف",       callback_data="va:group")
+    b.button(text="🎬 روشن/خاموش ویو", callback_data="va:view_toggle")
+    b.button(text="📊 وضعیت زنده",     callback_data="va:status")
+    b.button(text="📈 آمار پیشرفته",   callback_data="va:stats")
+    b.button(text="🔄 چرخش شیفت",      callback_data="va:rotate")
+    b.button(text="🔙 برگشت",          callback_data="menu:main")
+    b.adjust(1)
+    return b.as_markup()
+
+
 def status_menu() -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(text="🟢 آنلاین",         callback_data="status:online")
@@ -191,16 +203,16 @@ def stats_menu() -> InlineKeyboardMarkup:
 
 def settings_menu() -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    b.button(text="🤖 مدیریت شیفت هوشمند",  callback_data="set:smart_scheduler")
-    b.button(text="⏱️ بازه تایم شیفت",       callback_data="set:shift_timing")
-    b.button(text="🔢 انتخاب شیفت فعال",     callback_data="set:shift_active")
-    b.button(text="🔢 تعداد شیفت‌ها",         callback_data="set:num_shifts")
-    b.button(text="🛡️ وضعیت نگهبان",         callback_data="set:guardian")
-    b.button(text="💾 بکاپ",                  callback_data="set:backup")
-    b.button(text="🔒 تنظیمات ضد لیمیت",     callback_data="set:viewguard")
+    b.button(text="⏱️ بازه تایم شیفت",         callback_data="set:shift_timing")
+    b.button(text="🔢 تعداد شیفت‌ها",           callback_data="set:num_shifts")
     b.button(text="🩺 بررسی سالم بودن اکانت‌ها", callback_data="set:health_check")
-    b.button(text="🔙 برگشت",                 callback_data="menu:main")
-    b.adjust(2)
+    b.button(text="🤖 مدیریت شیفت هوشمند",     callback_data="set:smart_scheduler")
+    b.button(text="🔢 انتخاب شیفت فعال",       callback_data="set:shift_active")
+    b.button(text="🔒 تنظیمات ضد لیمیت",       callback_data="set:viewguard")
+    b.button(text="🛡️ وضعیت نگهبان",           callback_data="set:guardian")
+    b.button(text="💾 بکاپ",                    callback_data="set:backup")
+    b.button(text="🔙 برگشت",                   callback_data="menu:main")
+    b.adjust(1)
     return b.as_markup()
 
 
@@ -306,14 +318,14 @@ def shift_select_menu(current: int, num_shifts: int = 0) -> InlineKeyboardMarkup
 
 def accounts_menu() -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    b.button(text="📋 لیست کامل",         callback_data="acc:list:0")
-    b.button(text="➕ افزودن جدید",        callback_data="acc:add")
-    b.button(text="🔄 چرخش فوری",          callback_data="acc:rotate")
-    b.button(text="🧹 حذف flood‌ها",       callback_data="acc:cleanup")
-    b.button(text="📥 بکاپ‌گیری سشن‌ها",   callback_data="acc:backup")
+    b.button(text="➕ افزودن اکانت",        callback_data="acc:add")
+    b.button(text="📋 لیست کامل",           callback_data="acc:list:0")
+    b.button(text="🧹 حذف flood‌ها",        callback_data="acc:cleanup")
+    b.button(text="🔄 چرخش فوری",           callback_data="acc:rotate")
+    b.button(text="📥 بکاپ‌گیری سشن‌ها",    callback_data="acc:backup")
     b.button(text="✏️ تغییر مشخصات اکانت‌ها", callback_data="ep:menu")
-    b.button(text="🔙 برگشت",             callback_data="menu:main")
-    b.adjust(2)
+    b.button(text="🔙 برگشت",               callback_data="menu:main")
+    b.adjust(1)
     return b.as_markup()
 
 

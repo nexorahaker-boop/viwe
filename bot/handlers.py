@@ -41,6 +41,7 @@ from bot.keyboards import (
     forward_relay_settings_menu,
     bfwd_menu,
     bfwd_dest_list_menu,
+    view_activation_menu,
 )
 from bot.states import AddAccount, SetShiftTiming, SetGroup, SetGroup2, UseMembers, StartBotWizard, FixedChannel, EditProfiles, GetLoginCode
 from core.tasks import spawn
@@ -236,6 +237,71 @@ async def show_view_toggle(msg: types.Message):
         reply_markup=view_toggle_menu(paused),
         parse_mode="HTML",
     )
+
+
+@router.message(F.text == "🎬 فعالسازی ویو")
+async def show_view_activation(msg: types.Message):
+    if not await guard(msg): return
+    await msg.answer(
+        "🎬 <b>فعالسازی ویو</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        "از این بخش گروه هدف، کنترل ویو، وضعیت زنده،\n"
+        "آمار پیشرفته و چرخش شیفت رو مدیریت کن.",
+        reply_markup=view_activation_menu(),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data.startswith("va:"))
+async def cb_view_activation(cb: types.CallbackQuery):
+    if not await guard_cb(cb): return
+    action = cb.data.split(":", 1)[1]
+
+    if action == "group":
+        group_id = _get_group_id()
+        group2   = _get_group2()
+        info = f"🎯 گروه ۱: {db.fmt_group(group_id)}"
+        if group2:
+            info += f"\n🎯 گروه ۲: {db.fmt_group(group2)}"
+        await cb.message.answer(
+            f"🎯 <b>گروه‌های هدف</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n\n{info}",
+            reply_markup=group_menu(group2),
+            parse_mode="HTML",
+        )
+        await cb.answer()
+
+    elif action == "view_toggle":
+        from core.listener import is_view_paused
+        paused     = is_view_paused()
+        status_txt = "🔴 متوقف" if paused else "🟢 فعال"
+        await cb.message.answer(
+            f"🎬 <b>کنترل ویو زدن</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"وضعیت فعلی: <b>{status_txt}</b>\n",
+            reply_markup=view_toggle_menu(paused),
+            parse_mode="HTML",
+        )
+        await cb.answer()
+
+    elif action == "status":
+        await cb.message.answer(_status_text(), reply_markup=status_menu(), parse_mode="HTML")
+        await cb.answer()
+
+    elif action == "stats":
+        await cb.message.answer(
+            "📈 <b>آمار پیشرفته</b>\n━━━━━━━━━━━━━━━━━━━━━━",
+            reply_markup=stats_menu(),
+            parse_mode="HTML",
+        )
+        await cb.answer()
+
+    elif action == "rotate":
+        await cb.answer("🔄 در حال چرخش...", show_alert=False)
+        await manual_rotate(cb.message)
+
+    else:
+        await cb.answer()
 
 
 @router.callback_query(F.data.startswith("view:"))
