@@ -9,11 +9,24 @@ from config import Config
 from models import database as db
 from core.warp_pool import (
     POOL_DIR, get_all_configs, get_port_from_conf,
-    remove_config, generate_one, find_free_slot, _existing_keys
+    remove_config, generate_one, find_free_slot, _existing_keys, MAX_SLOTS
 )
 
 
 MAP_FILE = Config.PROXY_DIR / "account_proxy.json"
+
+# وقتی هدف از پنل ربات عوض میشه، این event گاردین رو فوراً بیدار می‌کنه
+_WAKE: "asyncio.Event | None" = None
+_WAKE_LOOP = None
+
+
+def trigger_refill():
+    """از handler ربات صدا زده میشه تا گاردین بدون انتظار برای چرخه‌ی بعدی
+    شروع به ساخت پروکسی‌های جدید کنه."""
+    if _WAKE is not None and _WAKE_LOOP is not None:
+        _WAKE_LOOP.call_soon_threadsafe(_WAKE.set)
+        return True
+    return False
 
 
 class WarpGuardian:
@@ -22,20 +35,53 @@ class WarpGuardian:
         self.target = target
         self.running = False
 
+    def _read_target(self):
+        """هدف رو هر بار از دیتابیس می‌خونه تا تغییر از پنل بدون ری‌استارت اعمال بشه."""
+        try:
+            n = int(db.get_setting("warp_pool_target", str(self.target)))
+            return max(1, min(n, MAX_SLOTS))
+        except Exception:
+            return self.target
+
     async def start(self):
+        global _WAKE, _WAKE_LOOP
         self.running = True
+        _WAKE = asyncio.Event()
+        _WAKE_LOOP = asyncio.get_running_loop()
         db.debug_log("warp_health", "start", "OK",
                      f"نگهبان | هر {self.check_interval}s | هدف {self.target}")
-        await asyncio.sleep(30)
+
+        woken = False
+        try:
+            await asyncio.wait_for(_WAKE.wait(), timeout=30)
+            woken = True
+        except asyncio.TimeoutError:
+            pass
+
         while self.running:
             try:
-                await self._full_check()
-                await self._fill_gaps()
-                await self._ensure_running()
-                await self._redist()
+                self.target = await asyncio.get_running_loop().run_in_executor(
+                    None, self._read_target)
+                _WAKE.clear()
+                if woken:
+                    # هدف عوض شده: اول مستقیم شروع به ساخت می‌کنیم
+                    await self._fill_gaps()
+                    await self._ensure_running()
+                    await self._redist()
+                else:
+                    await self._full_check()
+                    await self._fill_gaps()
+                    await self._ensure_running()
+                    await self._redist()
             except Exception as e:
                 db.debug_log("warp_health", "loop", "ERROR", f"{type(e).__name__}: {e}")
-            await asyncio.sleep(self.check_interval)
+            # تا check_interval صبر می‌کنه، ولی اگه هدف عوض شد فوراً بیدار میشه
+            woken = False
+            try:
+                await asyncio.wait_for(_WAKE.wait(), timeout=self.check_interval)
+                woken = True
+            except asyncio.TimeoutError:
+                pass
 
     async def _redist(self):
                                                                         
@@ -86,22 +132,32 @@ class WarpGuardian:
         db.debug_log("warp_health", "check", "OK", f"سالم {alive} | خراب {len(dead)}")
 
     async def _fill_gaps(self):
+        loop = asyncio.get_running_loop()
         current = len(get_all_configs())
         needed = self.target - current
         if needed <= 0:
             return
         db.debug_log("warp_health", "fill", "START", f"نیاز {needed}")
         existing = _existing_keys()
-        for _ in range(needed):
+        fails = 0
+        while len(get_all_configs()) < self.target and self.running:
+            # اگه وسط ساخت، هدف عوض شد همون لحظه اعمال میشه
+            self.target = await loop.run_in_executor(None, self._read_target)
+            if len(get_all_configs()) >= self.target:
+                break
             slot = find_free_slot()
             if slot == 0:
                 break
-            ok = await asyncio.get_event_loop().run_in_executor(
-                None, generate_one, slot, existing, 10
-            )
+            ok = await loop.run_in_executor(None, generate_one, slot, existing, 10)
             if ok:
+                fails = 0
                 self._start_wireproxy(slot)
                 await asyncio.sleep(3)
+            else:
+                fails += 1
+                if fails >= 15:      # API مشکل داره؛ چرخه‌ی بعدی دوباره تلاش می‌کنه
+                    db.debug_log("warp_health", "fill", "ABORT", "۱۵ خطای پشت سر هم")
+                    break
             await asyncio.sleep(8)
         final = len(get_all_configs())
         db.debug_log("warp_health", "fill", "DONE", f"مجموع {final}/{self.target}")

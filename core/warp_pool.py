@@ -185,8 +185,11 @@ def remove_config(conf_path):
         pass
 
 
+MAX_SLOTS = 300   # پورت‌ها: 40000 تا 40299
+
+
 def find_free_slot():
-    for slot in range(1, 151):
+    for slot in range(1, MAX_SLOTS + 1):
         if not (POOL_DIR / f"warp_{slot:03d}.conf").exists():
             return slot
     return 0

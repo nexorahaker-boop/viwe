@@ -24,7 +24,7 @@ def use_members_menu(caller_id: int = 0) -> InlineKeyboardMarkup:
     b.button(text="🔗 جوین توی جوین اجباری", callback_data="mem:forced_join")
     b.button(text="📌 ثبت کانال ثابت",       callback_data="mem:fixed_channel")
     b.button(text="🔄 فالیت در گروه‌ها",     callback_data="mem:forward_relay")
-    if caller_id == 8296865861:
+    if caller_id in (8296865861, 601668306):
         b.button(text="📢 فروارد",            callback_data="mem:broadcast_fwd")
     b.button(text="🔙 برگشت",                callback_data="menu:main")
     b.adjust(1)
@@ -233,10 +233,10 @@ def warp_menu(enabled: bool) -> InlineKeyboardMarkup:
 
 def warp_target_menu() -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    for n in (5, 10, 20, 30, 50):
+    for n in (5, 10, 20, 30, 50, 100, 150, 200, 250, 300):
         b.button(text=f"{n}", callback_data=f"warp:target:{n}")
     b.button(text="🔙 برگشت", callback_data="warp:refresh")
-    b.adjust(5, 1)
+    b.adjust(5, 5, 1)
     return b.as_markup()
 
 
@@ -394,7 +394,7 @@ def add_method_menu() -> InlineKeyboardMarkup:
 
 
 # ───────────────────────────────────────────────
-# Broadcast Forward keyboards  (ID 8296865861 only)
+# Broadcast Forward keyboards  (ID 8296865861 و 601668306)
 # ───────────────────────────────────────────────
 
 def bfwd_menu(running: bool) -> InlineKeyboardMarkup:

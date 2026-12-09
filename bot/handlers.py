@@ -4180,9 +4180,21 @@ async def cb_warp_settings(cb: types.CallbackQuery):
 
     elif action == "target" and len(parts) > 2:
         try:
-            n = int(parts[2])
+            n = max(1, min(int(parts[2]), 300))
             db.set_setting("warp_pool_target", str(n))
-            await cb.answer(f"✅ هدف استخر روی {n} تنظیم شد", show_alert=True)
+            from core.warp_pool import get_all_configs
+            have = len(get_all_configs())
+            started = False
+            if db.get_setting("warp_enabled", "1") == "1":
+                from core.warp_health import trigger_refill
+                started = trigger_refill()
+            if n > have and started:
+                msg_txt = f"✅ هدف روی {n} تنظیم شد — ساخت {n - have} پروکسی جدید شروع شد"
+            elif n > have:
+                msg_txt = f"✅ هدف روی {n} تنظیم شد (نگهبان WARP فعال نیست؛ بعد از ری‌استارت/روشن شدن شروع میشه)"
+            else:
+                msg_txt = f"✅ هدف استخر روی {n} تنظیم شد"
+            await cb.answer(msg_txt, show_alert=True)
         except Exception as e:
             await cb.answer(f"❌ خطا: {e}", show_alert=True)
         text, kb = await _warp_panel_text_and_kb()
@@ -5065,19 +5077,23 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
                     return False, f"اکانت {phone} اجازه‌ی نوشتن/فوروارد توی گروه ۲ رو نداره: {err_txt[:150]}"
                 return False, f"forward_messages fail شد ({err_name}): {err_txt[:200]}"
 
-                                        
-            await _asyncio.sleep(3)
+            # صبر می‌کنیم ربات جوین اجباری فرصت داشته باشه پیام رو پاک کنه
+            # و پیام عضویت خودش رو بفرسته (بعضی ربات‌ها کمی دیر می‌فرسن)
+            await _asyncio.sleep(5)
 
-            try:
-                bot_msg = await _fwd_detect_forced_join(client, dst_entity, phone)
-            except Exception as e:
-                                                                       
-                                                                     
-                log.debug(f"[fwd] {phone}: forced-join check failed: {e}")
-                bot_msg = None
+            bot_msg = None
+            # دو بار چک می‌کنیم — اگه ربات کند باشه بار دوم پیداش می‌کنیم
+            for _chk in range(2):
+                try:
+                    bot_msg = await _fwd_detect_forced_join(client, dst_entity, phone)
+                except Exception as e:
+                    log.debug(f"[fwd] {phone}: forced-join check failed: {e}")
+                if bot_msg:
+                    break
+                if _chk == 0:
+                    await _asyncio.sleep(4)
 
             if bot_msg:
-                                                             
                 joined = await _fwd_join_channels_from_msg(client, bot_msg)
                 _fwd_stats["retried"] += 1
                 log.info(f"[fwd] {phone}: joined {len(joined)} channels, retrying forward")
@@ -5086,7 +5102,6 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
                     await _asyncio.sleep(3)
                     continue          
                 else:
-                                                    
                     await _asyncio.sleep(2)
                     try:
                         await client.forward_messages(dst_entity, src_msg)
@@ -5109,33 +5124,43 @@ async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id
 
 
 async def _fwd_detect_forced_join(client, group_entity, phone: str):
-\
-\
-\
-\
-       
+    """
+    دنبال پیام ربات جوین اجباری می‌گرده.
+    دو حالت رو پشتیبانی می‌کنه:
+      ۱) پیام منشن‌دار: ربات نام/آیدی اکانت رو ذکر می‌کنه
+      ۲) پیام عمومی: ربات پیام را پاک کرده و یک پیام عمومی
+         (بدون منشن) با دکمه‌های عضویت در کانال می‌فرسته —
+         این نوع رو با کلیدواژه‌های جوین اجباری شناسایی می‌کنیم.
+    """
     import time
+
+    # کلیدواژه‌های رایج پیام جوین اجباری (فارسی و انگلیسی)
+    _FORCED_JOIN_KEYWORDS = (
+        "عضو", "join", "عضویت", "کانال", "channel",
+        "ابتدا", "برای ارسال", "برای پیام", "اجباری",
+        "لینک", "شوید", "شو",
+    )
 
     me = await client.get_me()
     my_id = me.id
     now = time.time()
 
-    async for msg in client.iter_messages(group_entity, limit=15):
-                                                
+    async for msg in client.iter_messages(group_entity, limit=20):
         msg_time = msg.date.timestamp() if msg.date else 0
-        if now - msg_time > 15:
+        if now - msg_time > 30:
             break
 
-                                      
+        # پیام باید دکمه داشته باشه (inline keyboard)
         if not msg.buttons:
             continue
 
-                                              
-        raw = msg.raw_text or ""
-        if f"@{phone}" in raw or str(my_id) in raw:
+        raw = (msg.raw_text or "").lower()
+
+        # حالت ۱: منشن مستقیم اکانت در متن
+        if f"@{phone}".lower() in raw or str(my_id) in raw:
             return msg
 
-                                            
+        # حالت ۱b: منشن از طریق entity
         if msg.entities:
             for ent in msg.entities:
                 ent_type = type(ent).__name__
@@ -5144,27 +5169,60 @@ async def _fwd_detect_forced_join(client, group_entity, phone: str):
                     if user_id == my_id:
                         return msg
 
+        # حالت ۲: پیام عمومی ربات جوین اجباری
+        # شرط: متن شامل کلیدواژه جوین اجباری باشه
+        # و دکمه‌ها لینک t.me داشته باشن (کانال/گروه برای جوین)
+        has_join_keyword = any(kw in raw for kw in _FORCED_JOIN_KEYWORDS)
+        if has_join_keyword:
+            has_tme_button = False
+            for row in msg.buttons:
+                for btn in row:
+                    url = getattr(btn, "url", None) or ""
+                    if "t.me" in url or "telegram.me" in url:
+                        has_tme_button = True
+                        break
+                if has_tme_button:
+                    break
+            if has_tme_button:
+                return msg
+
     return None
 
 
 async def _fwd_join_channels_from_msg(client, bot_msg) -> list:
-                                                                           
+    """همه‌ی دکمه‌های لینک t.me پیام جوین اجباری رو جوین می‌کنه
+    (کانال/گروه عمومی و لینک دعوت خصوصی). دکمه‌های callback مثل
+    «معافیت کاربر» عمداً نادیده گرفته میشن."""
+    import re as _re
     from telethon.tl.functions.channels import JoinChannelRequest
+    from telethon.tl.functions.messages import ImportChatInviteRequest
 
     joined = []
     if not bot_msg.buttons:
         return joined
 
+    seen = set()
     for row in bot_msg.buttons:
         for btn in row:
             url = getattr(btn, "url", None)
-            if not url:
+            if not url or url in seen:
                 continue
             if "t.me" not in url and "telegram.me" not in url:
                 continue
+            seen.add(url)
             try:
-                entity = await client.get_entity(url)
-                await client(JoinChannelRequest(entity))
+                m = _re.search(r"(?:t\.me|telegram\.me)/(?:joinchat/|\+)([A-Za-z0-9_-]+)", url)
+                if m:
+                    try:
+                        await client(ImportChatInviteRequest(m.group(1)))
+                    except Exception as ie:
+                        if "ALREADY" in str(ie).upper() or "already" in str(ie).lower():
+                            pass
+                        else:
+                            raise
+                else:
+                    entity = await client.get_entity(url)
+                    await client(JoinChannelRequest(entity))
                 joined.append(url)
                 await _asyncio.sleep(2)
             except _asyncio.CancelledError:
@@ -5783,6 +5841,27 @@ async def _bfwd_one_account(client, acc, src_group, dests: list[str]) -> tuple[b
         for attempt in range(1, 3):
             try:
                 await client.forward_messages(dest_entity, src_msg)
+
+                # ربات جوین اجباری ممکنه پیام رو پاک کنه و پیام عضویت بفرسته
+                # (بدون اینکه فروارد خطا بده) — بعد از هر فروارد موفق چک می‌کنیم
+                await _asyncio.sleep(5)
+                _bm = None
+                for _chk in range(2):
+                    try:
+                        _bm = await _fwd_detect_forced_join(client, dest_entity, phone)
+                    except Exception:
+                        _bm = None
+                    if _bm:
+                        break
+                    if _chk == 0:
+                        await _asyncio.sleep(4)
+
+                if _bm and attempt == 1:
+                    _j = await _fwd_join_channels_from_msg(client, _bm)
+                    log.info(f"[bfwd] {phone} → {dest_ref}: جوین اجباری، {len(_j)} کانال جوین شد، retry")
+                    await _asyncio.sleep(3)
+                    continue  # فروارد دوباره بعد از جوین
+
                 success_count += 1
                 break
 
