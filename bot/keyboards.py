@@ -359,6 +359,7 @@ def edit_profiles_menu() -> InlineKeyboardMarkup:
     b.button(text="📝 نام اکانت‌ها",              callback_data="ep:names")
     b.button(text="📄 بیو اکانت‌ها",              callback_data="ep:bios")
     b.button(text="🔑 یوزرنیم اکانت‌ها",         callback_data="ep:usernames")
+    b.button(text="❌ حذف یوزرنیم (ID) همه اکانت‌ها", callback_data="ep:clear_usernames")
     b.button(text="🖼 عکس پروفایل اکانت‌ها",      callback_data="ep:photos")
     b.button(text="🗑 حذف پروفایل اکانت‌ها",      callback_data="ep:clear_photos")
     b.button(text="🔐 تنظیم دو مرحله‌ای اکانت‌ها", callback_data="ep:two_step")
