@@ -4937,182 +4937,388 @@ async def fwd_receive_delay(msg: types.Message, state: FSMContext):
 
 
 # ═══════════════════════════════════════════════════════════════
-# هر پیام فقط یک‌بار و فقط توسط یک اکانت فوروارد میشه.
-# اکانت‌ها به ترتیب (round-robin) روی «پیام‌ها» می‌چرخن، نه روی «دورها».
-#   مثال ۳ اکانت و ۶ پیام: ۱→۱ ، ۲→۲ ، ۳→۳ ، ۴→۱ ، ۵→۲ ، ۶→۳
+# فوروارد لحظه‌ای (event-driven)
+#
+#  • یه اکانت زنده‌ی POOL «شنونده» می‌شه و روی گروه(های) مبدأ event می‌گیره.
+#    به‌محض رسیدن پیام، همون لحظه (بدون هیچ polling/sleep) فوروارد شروع می‌شه.
+#  • هر پیام فقط توسط یک اکانت فوروارد می‌شه و اکانت‌ها به ترتیب می‌چرخن:
+#      ۳ اکانت و ۶ پیام:  ۱→۱ ، ۲→۲ ، ۳→۳ ، ۴→۱ ، ۵→۲ ، ۶→۳
+#  • فوروارد با آیدی پیام انجام می‌شه (forward_messages(dst, id, from_peer=src))
+#    و entityها برای هر اکانت cache می‌شن → یک درخواست شبکه برای هر مقصد.
+#  • مقصدهای چندگانه (Broadcast) هم‌زمان فوروارد می‌شن، نه یکی‌یکی.
+#  • از کلاینت‌های POOL استفاده می‌شه (هیچ اتصال دومی با همون سشن باز نمی‌شه).
+#  • یه poll سبک هر ۳ ثانیه فقط به‌عنوان شبکه‌ی ایمنی اگه event جا بیفته؛
+#    تکراری‌ها با seen-set حذف می‌شن.
 # ═══════════════════════════════════════════════════════════════
-_fwd_last_id: dict = {}    # کلید مبدأ -> بزرگ‌ترین id پیامی که پردازش شده
-_fwd_pending: dict = {}    # کلید مبدأ -> id پیامی که همین الان در حال فورواردِ
+import collections as _collections
+import time as _time
+from telethon import events as _tl_events, utils as _tl_utils
 
 
-async def _pick_next_source_msg(client, src_entity, key: str):
-    """
-    قدیمی‌ترین پیامِ هنوز-فوروارد‌نشده‌ی مبدأ رو برمی‌گردونه (یا None اگه پیام جدیدی نیست).
-      • اولین بار بعد از روشن شدن: فقط آخرین پیام گروه (نه کل ۵۰ پیام اخیر)
-      • بعد از اون: پیام‌های جدیدتر از آخرین پیام پردازش‌شده، به ترتیب زمان
-    """
-    last = _fwd_last_id.get(key)
-    newer = []
-    async for m in client.iter_messages(src_entity, limit=50):
-        if not (m.text or m.media):
-            continue
-        if last is None:
-            return m                      # بار اول: فقط جدیدترین
-        if m.id <= last:
-            break
-        newer.append(m)
-    return newer[-1] if newer else None   # قدیمی‌ترینِ جدیدها
+class _FastFwd:
+    MAX_TRY       = 3      # اکانت اصلی + حداکثر ۲ جایگزین (فقط وقتی کلاً fail شد)
+    POLL_EVERY    = 3      # ثانیه — شبکه‌ی ایمنی
+    FAIL_COOL_SEC = 300    # بعد از ۳ خطای پشت‌سرهم، اکانت ۵ دقیقه استراحت می‌کنه
+    WARM_RETRY    = 120
 
+    def __init__(self, name, sources, get_dests, stats, ensure_join=None):
+        self.name        = name
+        self.sources     = [x for x in sources if x]
+        self.get_dests   = get_dests
+        self.stats       = stats
+        self.ensure_join = ensure_join
 
-def _mark_msg_done(key: str, msg_id: int) -> None:
-    _fwd_last_id[key] = max(_fwd_last_id.get(key, 0), msg_id)
-    _fwd_pending.pop(key, None)
+        self.phones   = []          # ترتیب ثابت اکانت‌ها (از DB)
+        self.warm     = set()       # اکانت‌های آماده‌ی فوروارد
+        self.cool     = {}          # phone -> تا کی کنار گذاشته شده
+        self.fails    = {}
+        self.ents     = {}          # (phone, ref) -> entity
+        self.my_ids   = set()       # آیدی اکانت‌های خودمون (جلوگیری از حلقه)
 
+        self._rr           = 0
+        self._seen         = set()
+        self._seen_q       = _collections.deque()
+        self._baseline     = {}     # src_ref -> آخرین id قبل از شروع
+        self._src_by_peer  = {}
+        self._tasks        = set()
+        self._warming      = set()
+        self._warm_retry   = {}
+        self._elect_retry  = 0
+        self._cb           = self._on_event
+        self.listener_phone  = None
+        self.listener_client = None
 
-def _skip_pending_msg(key: str) -> None:
-    """وقتی همه‌ی اکانت‌ها روی یه پیام fail شدن، ردش می‌کنیم تا حلقه گیر نکنه."""
-    pid = _fwd_pending.get(key)
-    if pid is not None:
-        _mark_msg_done(key, pid)
+    # ───────────────────────── کمکی ─────────────────────────
+    def _err(self, text, count=True):
+        if count:
+            self.stats["errors"] = self.stats.get("errors", 0) + 1
+        self.stats["last_error"] = text
+        log.warning(f"[{self.name}] {text}")
 
+    @staticmethod
+    def _pool():
+        from core.pool import POOL
+        return POOL
 
-async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
-    """
-    گروه ۱ ➜ گروه ۲.
-    هر پیام جدید گروه ۱ دقیقاً توسط یک اکانت فوروارد میشه و اکانت بعدی
-    پیام بعدی رو برمی‌داره. اگه پیام جدیدی نباشه هیچ اکانتی کاری نمی‌کنه
-    و نوبتِ اکانت هم جلو نمی‌ره.
-    """
-    global _fwd_stats
-
-    from core.engine import make_client
-
-    src_group = g1
-    dst_group = g2
-    key = f"relay:{src_group}"
-
-    _fwd_last_id.pop(key, None)
-    _fwd_pending.pop(key, None)
-
-    round_num   = 0
-    acc_index   = 0
-    fail_streak = 0
-
-    while True:
-        accounts = db.get_all_accounts()
-        if not accounts:
-            await _asyncio.sleep(10)
-            continue
-
-        round_num += 1
-        _fwd_stats["round"] = round_num
-
-        acc_index = acc_index % len(accounts)
-        acc = accounts[acc_index]
-
-        delay = int(db.get_setting("fwd_delay_sec", "1"))
-        phone = acc["phone"]
-        advance = True            # آیا نوبت به اکانت بعدی بره؟
-
-        await _asyncio.sleep(0)
-
-        client = None
+    def _client(self, phone):
+        if not phone:
+            return None
+        c = self._pool().clients.get(phone)
         try:
-            client = make_client(db.get_session(phone), phone=phone)
-            await _asyncio.wait_for(client.connect(), timeout=20)
+            return c if (c is not None and c.is_connected()) else None
+        except Exception:
+            return None
 
-            if not await client.is_user_authorized():
-                _fwd_stats["errors"] += 1
-                _fwd_stats["last_error"] = f"{phone}: اکانت احراز هویت نشده (session نامعتبر)"
-                log.warning(f"[fwd] {phone}: unauthorized, skipping")
-                fail_streak += 1
-            else:
-                success, reason = await _fwd_one_account(
-                    client, acc, src_group, dst_group, bot, admin_chat_id
-                )
-                if success is None:           # پیام جدیدی نیست
-                    advance = False
-                elif success:
-                    _fwd_stats["forwarded"] += 1
-                    fail_streak = 0
-                else:
-                    _fwd_stats["errors"] += 1
-                    _fwd_stats["last_error"] = f"{phone}: {reason}"
-                    fail_streak += 1
+    async def _refresh_accounts(self):
+        accs = await _asyncio.to_thread(db.get_all_accounts)
+        self.phones = [a["phone"] for a in accs]
 
+    async def _ent(self, phone, client, ref):
+        key = (phone, ref)
+        ent = self.ents.get(key)
+        if ent is None:
+            from core.entity import resolve_group_entity
+            ent = await resolve_group_entity(client, ref, timeout=15)
+            self.ents[key] = ent
+        return ent
+
+    def _rotation(self):
+        now = _time.time()
+        rot = [p for p in self.phones
+               if p in self.warm and self.cool.get(p, 0) <= now and self._client(p)]
+        if not rot and self._client(self.listener_phone):
+            rot = [self.listener_phone]
+        return rot
+
+    # ───────────────────────── آماده‌سازی اکانت‌ها ─────────────────────────
+    async def _warm(self, phone) -> bool:
+        """مبدأها resolve می‌شن (+ عضویت برای bfwd)، آیدی خود اکانت ثبت می‌شه."""
+        if phone in self._warming:
+            return False
+        self._warming.add(phone)
+        try:
+            client = self._client(phone)
+            if client is None:
+                return False
+            try:
+                me = await client.get_me()
+                if me:
+                    self.my_ids.add(me.id)
+            except Exception:
+                pass
+            for ref in self.sources:
+                ent = await self._ent(phone, client, ref)
+                if self.ensure_join:
+                    ok, why = await self.ensure_join(client, ent, phone)
+                    if not ok:
+                        raise RuntimeError(f"عضویت در مبدأ: {why}")
+            dests = list(self.get_dests() or [])
+            if len(dests) <= 5:                     # مقصدهای کم رو از قبل resolve کن
+                for ref in dests:
+                    try:
+                        await self._ent(phone, client, ref)
+                    except _asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        pass                          # lazy — موقع فوروارد دوباره تلاش می‌شه
+            self.warm.add(phone)
+            return True
         except _asyncio.CancelledError:
             raise
         except Exception as e:
-            _fwd_stats["errors"] += 1
-            log.warning(f"[fwd] {phone}: {e}")
-            fail_streak += 1
+            self.warm.discard(phone)
+            self._warm_retry[phone] = _time.time() + self.WARM_RETRY
+            self._err(f"{phone}: آماده‌سازی fail: {e}", count=False)
+            return False
         finally:
-            if client:
+            self._warming.discard(phone)
+
+    def _spawn_warmups(self):
+        now = _time.time()
+        todo = [p for p in self.phones
+                if p not in self.warm and p not in self._warming
+                and self._warm_retry.get(p, 0) <= now and self._client(p)]
+        if not todo:
+            return
+
+        async def run():
+            sem = _asyncio.Semaphore(4)
+
+            async def one(p):
+                async with sem:
+                    await self._warm(p)
+                    await _asyncio.sleep(0.3)
+
+            await _asyncio.gather(*(one(p) for p in todo), return_exceptions=True)
+
+        t = _asyncio.create_task(run())
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
+
+    # ───────────────────────── شنونده ─────────────────────────
+    def _detach(self):
+        c, self.listener_client = self.listener_client, None
+        if c is not None:
+            try:
+                c.remove_event_handler(self._cb)
+            except Exception:
+                pass
+
+    async def _become_listener(self, phone) -> bool:
+        client = self._client(phone)
+        if client is None:
+            return False
+        ents = {}
+        for ref in self.sources:
+            try:
+                ents[ref] = await self._ent(phone, client, ref)
+            except _asyncio.CancelledError:
+                raise
+            except Exception as e:
+                self._err(f"{phone}: resolve مبدأ {ref} fail: {e}")
+        if not ents:
+            return False
+        if self.ensure_join:
+            for ref, ent in ents.items():
                 try:
-                    await client.disconnect()
+                    await self.ensure_join(client, ent, phone)
+                except _asyncio.CancelledError:
+                    raise
                 except Exception:
                     pass
 
-        if advance:
-            acc_index += 1
+        # baseline: پیام‌های قدیمی فوروارد نمی‌شن، فقط پیام‌های جدید
+        for ref, ent in ents.items():
+            if ref not in self._baseline:
+                try:
+                    last = await client.get_messages(ent, limit=1)
+                    self._baseline[ref] = last[0].id if last else 0
+                except Exception:
+                    self._baseline[ref] = 0
 
-        if fail_streak >= len(accounts):
-            _skip_pending_msg(key)
-            fail_streak = 0
+        self._detach()
+        self.listener_phone  = phone
+        self.listener_client = client
+        self._src_by_peer = {_tl_utils.get_peer_id(e): r for r, e in ents.items()}
+        client.add_event_handler(self._cb, _tl_events.NewMessage(chats=list(ents.values())))
+        await self._warm(phone)
+        log.info(f"[{self.name}] شنونده: {phone} روی {len(ents)} گروه مبدأ")
+        return True
 
-        await _asyncio.sleep(max(1, delay))
+    async def _elect(self) -> bool:
+        if not self.phones:
+            await self._refresh_accounts()
+        order = [p for p in self.phones if self._client(p)]
+        if not order:                                # POOL هنوز وصل نکرده؟ چندتا اول رو وصل کن
+            for p in self.phones[:5]:
+                try:
+                    await self._pool().get(p)
+                except _asyncio.CancelledError:
+                    raise
+                except Exception:
+                    pass
+            order = [p for p in self.phones if self._client(p)]
+        if self.listener_phone in order:             # شنونده‌ی قبلی اولویت داره
+            order.remove(self.listener_phone)
+            order.insert(0, self.listener_phone)
+        for p in order:
+            if await self._become_listener(p):
+                return True
+        return False
+
+    # ───────────────────────── دریافت و تقسیم پیام ─────────────────────────
+    async def _on_event(self, event):
+        try:
+            ref = self._src_by_peer.get(event.chat_id)
+            if ref is not None:
+                self._dispatch(ref, event.message)
+        except Exception as e:
+            log.warning(f"[{self.name}] event: {e}")
+
+    def _dispatch(self, src_ref, m):
+        """بدون await: تصمیم می‌گیره پیام به کدوم اکانت بره و فوراً تسک فوروارد می‌سازه."""
+        if m is None or getattr(m, "action", None) is not None:
+            return
+        if not (m.text or m.media):
+            return
+        if getattr(m, "sender_id", None) in self.my_ids:      # پیام خودمون — جلوگیری از حلقه
+            return
+        base = self._baseline.get(src_ref)
+        if base is not None and m.id <= base:
+            return
+        key = (src_ref, m.id)
+        if key in self._seen:
+            return
+        self._seen.add(key)
+        self._seen_q.append(key)
+        while len(self._seen_q) > 5000:
+            self._seen.discard(self._seen_q.popleft())
+
+        rot = self._rotation()
+        if not rot:
+            self._err("هیچ اکانت آماده‌ای برای فوروارد نیست")
+            return
+        phone = rot[self._rr % len(rot)]
+        self._rr += 1
+        self.stats["round"] = self.stats.get("round", 0) + 1
+
+        t = _asyncio.create_task(self._forward(phone, src_ref, m.id, rot))
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
+
+    async def _forward(self, first_phone, src_ref, msg_id, rot):
+        n = len(rot)
+        start = rot.index(first_phone)
+        for k in range(min(n, self.MAX_TRY)):
+            ph = rot[(start + k) % n]
+            ok, why = await self._forward_with(ph, src_ref, msg_id)
+            if ok:
+                self.stats["forwarded"] = self.stats.get("forwarded", 0) + 1
+                self.fails[ph] = 0
+                return
+            self._err(f"{ph}: {why}")
+
+    async def _forward_with(self, phone, src_ref, msg_id):
+        client = self._client(phone)
+        if client is None:
+            return False, "اکانت وصل نیست"
+        dests = list(self.get_dests() or [])
+        if not dests:
+            return False, "مقصدی تنظیم نشده"
+        try:
+            src_ent = await self._ent(phone, client, src_ref)
+        except _asyncio.CancelledError:
+            raise
+        except Exception as e:
+            return False, f"resolve مبدأ fail: {e}"
+
+        async def one(ref):
+            dst = await self._ent(phone, client, ref)
+            await client.forward_messages(dst, msg_id, from_peer=src_ent)
+
+        results = await _asyncio.gather(*(one(d) for d in dests), return_exceptions=True)
+        ok_n, last_err = 0, ""
+        for ref, r in zip(dests, results):
+            if not isinstance(r, BaseException):
+                ok_n += 1
+                continue
+            if isinstance(r, _asyncio.CancelledError):
+                raise r
+            last_err = self._explain(phone, ref, r)
+        if ok_n:
+            return True, "ok"
+        self.fails[phone] = self.fails.get(phone, 0) + 1
+        if self.fails[phone] >= 3:
+            self.cool[phone] = _time.time() + self.FAIL_COOL_SEC
+            self.fails[phone] = 0
+        return False, last_err or "همه مقاصد fail شدن"
+
+    def _explain(self, phone, ref, exc) -> str:
+        from telethon.errors import FloodWaitError
+        name, txt = type(exc).__name__, str(exc)
+        if isinstance(exc, FloodWaitError):
+            self.cool[phone] = _time.time() + exc.seconds + 1
+            return f"{ref}: FloodWait {exc.seconds}s (اکانت موقتاً کنار رفت)"
+        if "ForwardsRestricted" in name or "CHAT_FORWARDS_RESTRICTED" in txt.upper():
+            return (f"{ref}: فوروارد ممنوعه — «محافظت از محتوا» توی تنظیمات گروه "
+                    f"روشنه؛ فقط ادمین گروه می‌تونه خاموشش کنه")
+        self.ents.pop((phone, ref), None)            # شاید entity کهنه باشه
+        if "ChatWriteForbidden" in name or "CHAT_WRITE_FORBIDDEN" in txt.upper() \
+                or "not an admin" in txt.lower():
+            return f"{ref}: اجازه‌ی نوشتن/فوروارد توی این گروه رو نداره"
+        return f"{ref}: {name}: {txt[:150]}"
+
+    # ───────────────────────── نگهبان + شبکه‌ی ایمنی ─────────────────────────
+    async def _poll(self):
+        client = self.listener_client
+        if client is None:
+            return
+        for ref in self.sources:
+            ent = self.ents.get((self.listener_phone, ref))
+            if ent is None:
+                continue
+            msgs = await client.get_messages(ent, limit=5)
+            for m in sorted(msgs, key=lambda x: x.id):
+                self._dispatch(ref, m)
+
+    async def _watchdog(self):
+        tick = 0
+        while True:
+            await _asyncio.sleep(self.POLL_EVERY)
+            tick += 1
+            try:
+                cur = self._client(self.listener_phone)
+                if (cur is None or cur is not self.listener_client) \
+                        and _time.time() >= self._elect_retry:
+                    if not await self._elect():
+                        self._elect_retry = _time.time() + 15
+                await self._poll()
+                if tick % 10 == 0:
+                    await self._refresh_accounts()
+                    self._spawn_warmups()
+            except _asyncio.CancelledError:
+                raise
+            except Exception as e:
+                log.warning(f"[{self.name}] watchdog: {e}")
+
+    async def run(self):
+        try:
+            await self._refresh_accounts()
+            while not await self._elect():
+                await _asyncio.sleep(5)
+                await self._refresh_accounts()
+            self._spawn_warmups()
+            await self._watchdog()
+        finally:
+            self._detach()
+            for t in list(self._tasks):
+                t.cancel()
 
 
-async def _fwd_one_account(client, acc, src_group, dst_group, bot, admin_chat_id: int) -> tuple:
-    """
-    یک پیامِ جدید از گروه ۱ رو به گروه ۲ فوروارد می‌کنه.
-    خروجی: (True, ..) موفق | (False, دلیل) خطا | (None, ..) پیام جدیدی نبود.
-    جوین اجباری عمداً مدیریت نمیشه: اکانت‌ها توی هیچ کانالی جوین نمی‌شن.
-    """
-    from core.entity import resolve_group_entity
-
-    phone = acc["phone"]
-    key   = f"relay:{src_group}"
-    _fwd_pending.pop(key, None)
-
-    try:
-        src_entity = await resolve_group_entity(client, src_group, timeout=15)
-    except Exception as e:
-        return False, f"resolve گروه ۱ (مبدأ) fail شد: {e}"
-    try:
-        dst_entity = await resolve_group_entity(client, dst_group, timeout=15)
-    except Exception as e:
-        return False, f"resolve گروه ۲ (مقصد) fail شد: {e}"
-
-    try:
-        src_msg = await _pick_next_source_msg(client, src_entity, key)
-    except Exception as e:
-        return False, f"خوندن پیام‌های گروه ۱ fail شد: {e}"
-
-    if src_msg is None:
-        return None, "پیام جدیدی نیست"
-
-    _fwd_pending[key] = src_msg.id
-
-    try:
-        await client.forward_messages(dst_entity, src_msg)
-    except Exception as e:
-        err_name = type(e).__name__
-        err_txt  = str(e)
-        if "ForwardsRestricted" in err_name or "CHAT_FORWARDS_RESTRICTED" in err_txt.upper():
-            return False, (
-                "فوروارد از گروه ۱ یا به گروه ۲ ممنوعه (قابلیت "
-                "«محافظت از محتوا / Restrict Saving Content» توی "
-                "تنظیمات اون گروه روشنه) — این محدودیت از طرف خود "
-                "تلگرامه و هیچ اکانتی نمی‌تونه ازش فوروارد کنه مگر "
-                "اینکه ادمین گروه این قابلیت رو خاموش کنه."
-            )
-        if "ChatWriteForbidden" in err_name or "not an admin" in err_txt.lower() or "not a member" in err_txt.lower():
-            return False, f"اکانت {phone} اجازه‌ی نوشتن/فوروارد توی گروه ۲ رو نداره: {err_txt[:150]}"
-        return False, f"forward_messages fail شد ({err_name}): {err_txt[:200]}"
-
-    _mark_msg_done(key, src_msg.id)
-    return True, "ok"
+async def _fwd_relay_loop(admin_chat_id: int, bot: "Bot", g1, g2):
+    """گروه ۱ ➜ گروه ۲، لحظه‌ای. هر پیام فقط توسط یک اکانت (round-robin)."""
+    ff = _FastFwd("fwd", [g1], lambda: [g2], _fwd_stats)
+    await ff.run()
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -5541,113 +5747,17 @@ async def _bfwd_join_all_dests(bot: "Bot", admin_chat_id: int, dests: list[str])
 
 async def _bfwd_loop(admin_chat_id: int, bot: "Bot", g1, g2, initial_dests: list):
     """
-    هر پیام جدید گروه ۱ یا ۲ دقیقاً توسط یک اکانت به تمام گروه‌های مقصد
-    فوروارد میشه؛ اکانت بعدی پیام بعدی رو برمی‌داره (round-robin روی پیام‌ها).
-    اگه پیام جدیدی نباشه هیچ اکانتی کاری نمی‌کنه و نوبت جلو نمیره.
-    قبل از شروع loop، همه گروه‌های مقصد رو جوین می‌کنه (فقط خود گروه‌های مقصد؛
-    کانال‌های جوین اجباری جوین نمیشن).
+    هر پیام جدید گروه ۱ یا ۲ لحظه‌ای و هم‌زمان به همه‌ی مقصدها فوروارد می‌شه،
+    توسط یک اکانت (round-robin روی پیام‌ها).
+    قبل از شروع، اکانت‌ها توی خود گروه‌های مقصد جوین می‌شن (کانال‌های جوین اجباری نه).
     """
-    global _bfwd_stats
-
-    from core.engine import make_client
-
-    # ── جوین همه مقاصد قبل از شروع loop ──────────────────────────
     start_dests = _bfwd_get_dests()
     if start_dests:
         await _bfwd_join_all_dests(bot, admin_chat_id, start_dests)
-    # ───────────────────────────────────────────────────────────────
 
-    for _g in (g1, g2):
-        if _g:
-            _fwd_last_id.pop(f"bfwd:{_g}", None)
-            _fwd_pending.pop(f"bfwd:{_g}", None)
-
-    acc_index   = 0
-    src_toggle  = 0
-    fail_streak = 0
-
-    while True:
-        dests = _bfwd_get_dests()
-        if not dests:
-            await _asyncio.sleep(10)
-            continue
-
-        accounts = db.get_all_accounts()
-        if not accounts:
-            await _asyncio.sleep(10)
-            continue
-
-        src_groups = [x for x in [g1, g2] if x]
-        if not src_groups:
-            await _asyncio.sleep(10)
-            continue
-
-        _bfwd_stats["round"] += 1
-
-        acc_index = acc_index % len(accounts)
-        acc       = accounts[acc_index]
-        advance   = True
-
-        delay = int(db.get_setting("bfwd_delay_sec", "5"))
-        phone = acc["phone"]
-
-        # منبع‌ها یکی‌درمیان؛ اگه اولی پیام جدید نداشت همون دور دومی چک میشه
-        order = [src_groups[(src_toggle + i) % len(src_groups)] for i in range(len(src_groups))]
-        src_toggle += 1
-        used_key = None
-
-        await _asyncio.sleep(0)
-
-        client = None
-        try:
-            client = make_client(db.get_session(phone), phone=phone)
-            await _asyncio.wait_for(client.connect(), timeout=20)
-
-            if not await client.is_user_authorized():
-                _bfwd_stats["errors"]    += 1
-                _bfwd_stats["last_error"] = f"{phone}: session نامعتبر"
-                log.warning(f"[bfwd] {phone}: unauthorized")
-                fail_streak += 1
-            else:
-                ok, reason = None, ""
-                for src_group in order:
-                    used_key = f"bfwd:{src_group}"
-                    ok, reason = await _bfwd_one_account(client, acc, src_group, dests)
-                    if ok is not None:
-                        break
-
-                if ok is None:                 # هیچ‌کدوم از منبع‌ها پیام جدید نداشتن
-                    advance = False
-                elif ok:
-                    _bfwd_stats["forwarded"] += 1
-                    fail_streak = 0
-                else:
-                    _bfwd_stats["errors"]    += 1
-                    _bfwd_stats["last_error"] = f"{phone}: {reason}"
-                    fail_streak += 1
-
-        except _asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            _bfwd_stats["errors"]    += 1
-            _bfwd_stats["last_error"] = f"{phone}: {exc}"
-            log.warning(f"[bfwd] {phone}: {exc}")
-            fail_streak += 1
-        finally:
-            if client:
-                try:
-                    await client.disconnect()
-                except Exception:
-                    pass
-
-        if advance:
-            acc_index += 1
-
-        if fail_streak >= len(accounts) and used_key:
-            _skip_pending_msg(used_key)
-            fail_streak = 0
-
-        await _asyncio.sleep(max(1, delay))
+    ff = _FastFwd("bfwd", [g1, g2], _bfwd_get_dests, _bfwd_stats,
+                  ensure_join=_bfwd_ensure_joined)
+    await ff.run()
 
 
 async def _bfwd_ensure_joined(client, entity, phone: str) -> tuple[bool, str]:
@@ -5696,75 +5806,6 @@ async def _bfwd_ensure_joined(client, entity, phone: str) -> tuple[bool, str]:
         if "already" in err_txt and "participant" in err_txt:
             return True, "already_member"
         return False, f"جوین fail: {type(exc).__name__}: {str(exc)[:150]}"
-
-
-async def _bfwd_one_account(client, acc, src_group, dests: list[str]) -> tuple:
-    """
-    - عضویت در گروه مبدأ تضمین میشه
-    - قدیمی‌ترین پیامِ فوروارد‌نشده‌ی src_group رو می‌گیره
-    - به تمام گروه‌های مقصد فوروارد می‌کنه
-    - جوین اجباری مدیریت نمیشه: اکانت توی هیچ کانالی جوین نمیشه
-    خروجی: (True, ..) موفق | (False, دلیل) خطا | (None, ..) پیام جدیدی نبود.
-    """
-    from core.entity import resolve_group_entity
-
-    phone = acc["phone"]
-    key   = f"bfwd:{src_group}"
-    _fwd_pending.pop(key, None)
-
-    try:
-        src_entity = await resolve_group_entity(client, src_group, timeout=15)
-    except Exception as exc:
-        return False, f"resolve منبع fail: {exc}"
-
-    ok_src_join, src_join_reason = await _bfwd_ensure_joined(client, src_entity, phone)
-    if not ok_src_join:
-        return False, f"عضویت در گروه مبدأ fail: {src_join_reason}"
-
-    try:
-        src_msg = await _pick_next_source_msg(client, src_entity, key)
-    except Exception as exc:
-        return False, f"خوندن پیام منبع fail: {exc}"
-
-    if src_msg is None:
-        return None, "پیام جدیدی نیست"
-
-    _fwd_pending[key] = src_msg.id
-
-    success_count = 0
-    last_err      = ""
-
-    for dest_ref in dests:
-        try:
-            dest_entity = await resolve_group_entity(client, dest_ref, timeout=15)
-        except Exception as exc:
-            last_err = f"resolve {dest_ref} fail: {exc}"
-            log.warning(f"[bfwd] {phone}: {last_err}")
-            continue
-
-        try:
-            await client.forward_messages(dest_entity, src_msg)
-            success_count += 1
-        except Exception as exc:
-            err_name = type(exc).__name__
-            err_txt  = str(exc)
-            if "ForwardsRestricted" in err_name or "CHAT_FORWARDS_RESTRICTED" in err_txt.upper():
-                last_err = f"{dest_ref}: فروارد ممنوعه (محافظت محتوا فعاله)"
-            elif ("ChatWriteForbidden" in err_name
-                    or "CHAT_WRITE_FORBIDDEN" in err_txt.upper()
-                    or "not an admin" in err_txt.lower()):
-                last_err = f"{dest_ref}: اجازه‌ی نوشتن/پست توی این گروه رو نداره"
-            else:
-                last_err = f"{dest_ref}: {err_name}: {err_txt[:150]}"
-            log.warning(f"[bfwd] {phone}: {last_err}")
-
-        await _asyncio.sleep(1)
-
-    if success_count == 0:
-        return False, last_err or "همه مقاصد fail شدن"
-
-    _mark_msg_done(key, src_msg.id)
-    return True, "ok"
 
 
 # ═══════════════════════════════════════════════════════════════════
