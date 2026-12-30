@@ -4937,18 +4937,22 @@ async def fwd_receive_delay(msg: types.Message, state: FSMContext):
 
 
 # ═══════════════════════════════════════════════════════════════
-# فوروارد لحظه‌ای (event-driven)
+# فوروارد لحظه‌ای و بدون جا افتادن پیام
 #
-#  • یه اکانت زنده‌ی POOL «شنونده» می‌شه و روی گروه(های) مبدأ event می‌گیره.
-#    به‌محض رسیدن پیام، همون لحظه (بدون هیچ polling/sleep) فوروارد شروع می‌شه.
-#  • هر پیام فقط توسط یک اکانت فوروارد می‌شه و اکانت‌ها به ترتیب می‌چرخن:
+#  دریافت پیام (سه لایه‌ی هم‌زمان؛ اولی که برسه برنده‌ست، تکراری‌ها حذف می‌شن):
+#    ۱) event روی چند اکانت شنونده (LISTENERS=3) → تأخیر ≈ صفر
+#    ۲) poll هر ۰٫۵ ثانیه با min_id → هیچ پیامی جا نمی‌مونه (حتی ۱۰۰۰ پیام پشت‌سرهم)
+#    ۳) هر پیام یه «job» جدا داره که تا موفقیت تکرار می‌شه، اگه اکانتی نتونست
+#       (FloodWait، SlowMode، قطع شدن، ممنوع بودن) اکانت بعدی فقط مقصدهای
+#       باقی‌مونده رو می‌فرسته — مقصدی که قبلاً رفته دوباره نمی‌ره.
+#
+#  هر پیام فقط توسط یک اکانت فوروارد می‌شه و اکانت‌ها به ترتیب می‌چرخن:
 #      ۳ اکانت و ۶ پیام:  ۱→۱ ، ۲→۲ ، ۳→۳ ، ۴→۱ ، ۵→۲ ، ۶→۳
-#  • فوروارد با آیدی پیام انجام می‌شه (forward_messages(dst, id, from_peer=src))
-#    و entityها برای هر اکانت cache می‌شن → یک درخواست شبکه برای هر مقصد.
-#  • مقصدهای چندگانه (Broadcast) هم‌زمان فوروارد می‌شن، نه یکی‌یکی.
-#  • از کلاینت‌های POOL استفاده می‌شه (هیچ اتصال دومی با همون سشن باز نمی‌شه).
-#  • یه poll سبک هر ۳ ثانیه فقط به‌عنوان شبکه‌ی ایمنی اگه event جا بیفته؛
-#    تکراری‌ها با seen-set حذف می‌شن.
+#  (اکانت دیگه فقط وقتی وارد می‌شه که اکانت نوبتی واقعاً نتونه بفرسته.)
+#
+#  فوروارد با آیدی پیام و entity از قبل resolve‌شده انجام می‌شه (یک درخواست شبکه
+#  برای هر مقصد) و مقصدهای چندگانه هم‌زمان فرستاده می‌شن.
+#  از کلاینت‌های POOL استفاده می‌شه (هیچ اتصال دومی با همون سشن باز نمی‌شه).
 # ═══════════════════════════════════════════════════════════════
 import collections as _collections
 import time as _time
@@ -4956,10 +4960,14 @@ from telethon import events as _tl_events, utils as _tl_utils
 
 
 class _FastFwd:
-    MAX_TRY       = 3      # اکانت اصلی + حداکثر ۲ جایگزین (فقط وقتی کلاً fail شد)
-    POLL_EVERY    = 3      # ثانیه — شبکه‌ی ایمنی
-    FAIL_COOL_SEC = 300    # بعد از ۳ خطای پشت‌سرهم، اکانت ۵ دقیقه استراحت می‌کنه
-    WARM_RETRY    = 120
+    POLL_EVERY = 0.5     # ثانیه
+    POLL_BATCH = 100
+    WATCH_EVERY = 2     # ثانیه — نگهبان شنونده‌ها / گرم‌کردن اکانت‌ها
+    LISTENERS  = 3       # چند اکانت هم‌زمان event بگیرن (افزونگی + کمترین تأخیر)
+    JOB_TTL    = 180     # هر پیام تا چند ثانیه تلاش مجدد بشه
+    WARM_RETRY = 120
+    DEST_RETRY = 120
+    DEST_CONC  = 12      # حداکثر فوروارد هم‌زمان یک اکانت
 
     def __init__(self, name, sources, get_dests, stats, ensure_join=None):
         self.name        = name
@@ -4968,25 +4976,30 @@ class _FastFwd:
         self.stats       = stats
         self.ensure_join = ensure_join
 
-        self.phones   = []          # ترتیب ثابت اکانت‌ها (از DB)
-        self.warm     = set()       # اکانت‌های آماده‌ی فوروارد
-        self.cool     = {}          # phone -> تا کی کنار گذاشته شده
-        self.fails    = {}
-        self.ents     = {}          # (phone, ref) -> entity
-        self.my_ids   = set()       # آیدی اکانت‌های خودمون (جلوگیری از حلقه)
+        self.phones     = []
+        self.warm       = set()
+        self.cool       = {}          # phone -> تا کی کنار گذاشته شده
+        self.cool_dest  = {}          # (phone, dest) -> تا کی (SlowMode / ممنوع)
+        self.ents       = {}          # (phone, ref) -> entity
+        self.my_ids     = set()
+        self.listeners  = {}          # phone -> client که handler روش نصبه
 
-        self._rr           = 0
-        self._seen         = set()
-        self._seen_q       = _collections.deque()
-        self._baseline     = {}     # src_ref -> آخرین id قبل از شروع
-        self._src_by_peer  = {}
-        self._tasks        = set()
-        self._warming      = set()
-        self._warm_retry   = {}
-        self._elect_retry  = 0
-        self._cb           = self._on_event
-        self.listener_phone  = None
-        self.listener_client = None
+        self._rr          = 0
+        self._retry_i     = 0
+        self._poll_i      = 0
+        self._poll_pause  = 0
+        self._seen        = set()
+        self._seen_q      = _collections.deque()
+        self._floor       = {}        # src_ref -> بزرگ‌ترین id دیده‌شده توسط poll
+        self._start_id    = {}        # src_ref -> آخرین id قبل از شروع (قدیمی‌ها فوروارد نمی‌شن)
+        self._src_by_peer = {}
+        self._tasks       = set()
+        self._warming     = set()
+        self._warm_retry  = {}
+        self._dest_tried  = {}
+        self._dw_running  = False
+        self._elect_retry = 0
+        self._cb          = self._on_event
 
     # ───────────────────────── کمکی ─────────────────────────
     def _err(self, text, count=True):
@@ -5009,6 +5022,12 @@ class _FastFwd:
         except Exception:
             return None
 
+    def _spawn(self, coro):
+        t = _asyncio.create_task(coro)
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
+        return t
+
     async def _refresh_accounts(self):
         accs = await _asyncio.to_thread(db.get_all_accounts)
         self.phones = [a["phone"] for a in accs]
@@ -5026,13 +5045,13 @@ class _FastFwd:
         now = _time.time()
         rot = [p for p in self.phones
                if p in self.warm and self.cool.get(p, 0) <= now and self._client(p)]
-        if not rot and self._client(self.listener_phone):
-            rot = [self.listener_phone]
+        if not rot:
+            rot = [p for p in self.listeners if self._client(p)][:1]
         return rot
 
     # ───────────────────────── آماده‌سازی اکانت‌ها ─────────────────────────
     async def _warm(self, phone) -> bool:
-        """مبدأها resolve می‌شن (+ عضویت برای bfwd)، آیدی خود اکانت ثبت می‌شه."""
+        """مبدأها resolve می‌شن (+ عضویت برای bfwd) و آیدی خود اکانت ثبت می‌شه."""
         if phone in self._warming:
             return False
         self._warming.add(phone)
@@ -5052,15 +5071,6 @@ class _FastFwd:
                     ok, why = await self.ensure_join(client, ent, phone)
                     if not ok:
                         raise RuntimeError(f"عضویت در مبدأ: {why}")
-            dests = list(self.get_dests() or [])
-            if len(dests) <= 5:                     # مقصدهای کم رو از قبل resolve کن
-                for ref in dests:
-                    try:
-                        await self._ent(phone, client, ref)
-                    except _asyncio.CancelledError:
-                        raise
-                    except Exception:
-                        pass                          # lazy — موقع فوروارد دوباره تلاش می‌شه
             self.warm.add(phone)
             return True
         except _asyncio.CancelledError:
@@ -5087,22 +5097,75 @@ class _FastFwd:
             async def one(p):
                 async with sem:
                     await self._warm(p)
-                    await _asyncio.sleep(0.3)
+                    await _asyncio.sleep(0.2)
 
             await _asyncio.gather(*(one(p) for p in todo), return_exceptions=True)
 
-        t = _asyncio.create_task(run())
-        self._tasks.add(t)
-        t.add_done_callback(self._tasks.discard)
+        self._spawn(run())
 
-    # ───────────────────────── شنونده ─────────────────────────
-    def _detach(self):
-        c, self.listener_client = self.listener_client, None
-        if c is not None:
+    def _spawn_dest_warms(self):
+        """مقصدها رو برای همه‌ی اکانت‌های آماده از قبل resolve می‌کنه
+        (تا موقع فوروارد هیچ resolve کندی وسط کار نباشه)."""
+        if self._dw_running:
+            return
+        dests = list(self.get_dests() or [])
+        now = _time.time()
+        todo = [(p, d) for p in list(self.warm) for d in dests
+                if (p, d) not in self.ents
+                and self._dest_tried.get((p, d), 0) <= now and self._client(p)]
+        if not todo:
+            return
+        for k in todo:
+            self._dest_tried[k] = now + self.DEST_RETRY
+
+        async def run():
+            self._dw_running = True
             try:
-                c.remove_event_handler(self._cb)
+                sem = _asyncio.Semaphore(4)
+
+                async def one(p, d):
+                    async with sem:
+                        c = self._client(p)
+                        if c is None:
+                            return
+                        try:
+                            await self._ent(p, c, d)
+                        except _asyncio.CancelledError:
+                            raise
+                        except Exception:
+                            pass
+                        await _asyncio.sleep(0.05)
+
+                await _asyncio.gather(*(one(p, d) for p, d in todo), return_exceptions=True)
+            finally:
+                self._dw_running = False
+
+        self._spawn(run())
+
+    # ───────────────────────── شنونده‌ها ─────────────────────────
+    def _attach(self, phone) -> bool:
+        client = self._client(phone)
+        if client is None:
+            return False
+        ents = [self.ents[(phone, r)] for r in self.sources if (phone, r) in self.ents]
+        if not ents:
+            return False
+        old = self.listeners.get(phone)
+        if old is client:
+            return True
+        if old is not None:
+            try:
+                old.remove_event_handler(self._cb)
             except Exception:
                 pass
+        self.listeners[phone] = client
+        client.add_event_handler(self._cb, _tl_events.NewMessage(chats=ents))
+        for r in self.sources:
+            e = self.ents.get((phone, r))
+            if e is not None:
+                self._src_by_peer[_tl_utils.get_peer_id(e)] = r
+        log.info(f"[{self.name}] شنونده: {phone}")
+        return True
 
     async def _become_listener(self, phone) -> bool:
         client = self._client(phone)
@@ -5126,30 +5189,28 @@ class _FastFwd:
                     raise
                 except Exception:
                     pass
-
-        # baseline: پیام‌های قدیمی فوروارد نمی‌شن، فقط پیام‌های جدید
+        # baseline: پیام‌های قبل از شروع فوروارد نمی‌شن؛ فقط پیام‌های جدید.
         for ref, ent in ents.items():
-            if ref not in self._baseline:
+            if ref not in self._floor:
                 try:
                     last = await client.get_messages(ent, limit=1)
-                    self._baseline[ref] = last[0].id if last else 0
-                except Exception:
-                    self._baseline[ref] = 0
-
-        self._detach()
-        self.listener_phone  = phone
-        self.listener_client = client
-        self._src_by_peer = {_tl_utils.get_peer_id(e): r for r, e in ents.items()}
-        client.add_event_handler(self._cb, _tl_events.NewMessage(chats=list(ents.values())))
+                except _asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    self._err(f"{phone}: خوندن آخرین پیام {ref} fail: {e}")
+                    return False
+                self._floor[ref] = self._start_id[ref] = (last[0].id if last else 0)
+        if not self._attach(phone):
+            return False
         await self._warm(phone)
-        log.info(f"[{self.name}] شنونده: {phone} روی {len(ents)} گروه مبدأ")
         return True
 
     async def _elect(self) -> bool:
+        """اولین شنونده رو انتخاب می‌کنه."""
         if not self.phones:
             await self._refresh_accounts()
         order = [p for p in self.phones if self._client(p)]
-        if not order:                                # POOL هنوز وصل نکرده؟ چندتا اول رو وصل کن
+        if not order:                                  # POOL هنوز وصل نکرده
             for p in self.phones[:5]:
                 try:
                     await self._pool().get(p)
@@ -5158,15 +5219,35 @@ class _FastFwd:
                 except Exception:
                     pass
             order = [p for p in self.phones if self._client(p)]
-        if self.listener_phone in order:             # شنونده‌ی قبلی اولویت داره
-            order.remove(self.listener_phone)
-            order.insert(0, self.listener_phone)
         for p in order:
             if await self._become_listener(p):
                 return True
         return False
 
-    # ───────────────────────── دریافت و تقسیم پیام ─────────────────────────
+    async def _sync_listeners(self):
+        """شنونده‌های قطع/عوض‌شده رو پاک و تا LISTENERS اکانت آماده رو اضافه می‌کنه."""
+        for p, c in list(self.listeners.items()):
+            cur = self._client(p)
+            if cur is None or cur is not c:
+                try:
+                    c.remove_event_handler(self._cb)
+                except Exception:
+                    pass
+                self.listeners.pop(p, None)
+                if cur is not None and self._attach(p):      # کلاینت جدید همون اکانت
+                    continue
+        need = self.LISTENERS - len(self.listeners)
+        if need > 0:
+            for p in self.phones:
+                if need <= 0:
+                    break
+                if p in self.warm and p not in self.listeners and self._attach(p):
+                    need -= 1
+        if not self.listeners and _time.time() >= self._elect_retry:
+            if not await self._elect():
+                self._elect_retry = _time.time() + 15
+
+    # ───────────────────────── دریافت پیام ─────────────────────────
     async def _on_event(self, event):
         try:
             ref = self._src_by_peer.get(event.chat_id)
@@ -5176,124 +5257,212 @@ class _FastFwd:
             log.warning(f"[{self.name}] event: {e}")
 
     def _dispatch(self, src_ref, m):
-        """بدون await: تصمیم می‌گیره پیام به کدوم اکانت بره و فوراً تسک فوروارد می‌سازه."""
+        """بدون await. نوبت اکانت همین‌جا، به ترتیب ورود پیام‌ها تعیین می‌شه."""
         if m is None or getattr(m, "action", None) is not None:
             return
         if not (m.text or m.media):
             return
-        if getattr(m, "sender_id", None) in self.my_ids:      # پیام خودمون — جلوگیری از حلقه
-            return
-        base = self._baseline.get(src_ref)
-        if base is not None and m.id <= base:
+        if getattr(m, "sender_id", None) in self.my_ids:        # پیام خودمون — بدون حلقه
             return
         key = (src_ref, m.id)
         if key in self._seen:
             return
+        if m.id <= self._start_id.get(src_ref, 0):               # پیام قدیمی (قبل از شروع)
+            return
         self._seen.add(key)
         self._seen_q.append(key)
-        while len(self._seen_q) > 5000:
+        while len(self._seen_q) > 20000:
             self._seen.discard(self._seen_q.popleft())
 
         rot = self._rotation()
-        if not rot:
-            self._err("هیچ اکانت آماده‌ای برای فوروارد نیست")
-            return
-        phone = rot[self._rr % len(rot)]
+        first = rot[self._rr % len(rot)] if rot else None
         self._rr += 1
         self.stats["round"] = self.stats.get("round", 0) + 1
+        self._spawn(self._job(src_ref, m.id, first))
 
-        t = _asyncio.create_task(self._forward(phone, src_ref, m.id, rot))
-        self._tasks.add(t)
-        t.add_done_callback(self._tasks.discard)
-
-    async def _forward(self, first_phone, src_ref, msg_id, rot):
-        n = len(rot)
-        start = rot.index(first_phone)
-        for k in range(min(n, self.MAX_TRY)):
-            ph = rot[(start + k) % n]
-            ok, why = await self._forward_with(ph, src_ref, msg_id)
-            if ok:
-                self.stats["forwarded"] = self.stats.get("forwarded", 0) + 1
-                self.fails[ph] = 0
-                return
-            self._err(f"{ph}: {why}")
-
-    async def _forward_with(self, phone, src_ref, msg_id):
-        client = self._client(phone)
+    async def _poll_once(self):
+        if _time.time() < self._poll_pause:
+            return
+        phones = [p for p in self.listeners if self._client(p)]
+        if not phones:
+            return
+        p = phones[self._poll_i % len(phones)]
+        self._poll_i += 1
+        client = self._client(p)
         if client is None:
-            return False, "اکانت وصل نیست"
-        dests = list(self.get_dests() or [])
-        if not dests:
-            return False, "مقصدی تنظیم نشده"
+            return
+        from telethon.errors import FloodWaitError
+        for ref in self.sources:
+            ent = self.ents.get((p, ref))
+            if ent is None:
+                continue
+            floor = self._floor.get(ref, 0)
+            try:
+                batch = list(await client.get_messages(ent, limit=self.POLL_BATCH, min_id=floor))
+                msgs = list(batch)
+                while len(batch) >= self.POLL_BATCH:         # بیشتر از یک صفحه جدید اومده
+                    oldest = min(m.id for m in batch)
+                    batch = list(await client.get_messages(
+                        ent, limit=self.POLL_BATCH, min_id=floor, max_id=oldest))
+                    msgs += batch
+            except FloodWaitError as e:
+                self._poll_pause = _time.time() + e.seconds + 1
+                return
+            if msgs:
+                self._floor[ref] = max(floor, max(m.id for m in msgs))
+                for m in sorted(msgs, key=lambda x: x.id):
+                    self._dispatch(ref, m)
+
+    async def _poll_loop(self):
+        while True:
+            try:
+                await self._poll_once()
+            except _asyncio.CancelledError:
+                raise
+            except Exception as e:
+                log.warning(f"[{self.name}] poll: {e}")
+            await _asyncio.sleep(self.POLL_EVERY)
+
+    # ───────────────────────── فوروارد یک پیام (با تلاش مجدد) ─────────────────────────
+    def _usable(self, phone, pending, job_failed):
+        if not phone or phone in job_failed or phone not in self.warm:
+            return False
+        now = _time.time()
+        if self.cool.get(phone, 0) > now or self._client(phone) is None:
+            return False
+        return any(self.cool_dest.get((phone, d), 0) <= now for d in pending)
+
+    def _pick_for(self, pending, job_failed):
+        cands = [p for p in self._rotation() if self._usable(p, pending, job_failed)]
+        if not cands:
+            return None
+        full = [p for p in cands if all((p, d) in self.ents for d in pending)]
+        pool = full or cands
+        p = pool[self._retry_i % len(pool)]
+        self._retry_i += 1
+        return p
+
+    async def _job(self, src_ref, msg_id, first_phone):
+        pending = list(dict.fromkeys(self.get_dests() or []))
+        if not pending:
+            self._err("مقصدی تنظیم نشده")
+            return
+        deadline   = _time.time() + self.JOB_TTL
+        job_failed = set()
+        delay      = 0.05
+        phone      = first_phone
+        done_any   = False
+        gone       = False
+
+        while pending and _time.time() < deadline:
+            if not self._usable(phone, pending, job_failed):
+                phone = self._pick_for(pending, job_failed)
+                if phone is None:
+                    job_failed.clear()                 # همه یه‌بار امتحان شدن؛ از اول
+                    await _asyncio.sleep(delay)
+                    delay = min(delay * 2, 1.5)
+                    continue
+
+            done, fails = await self._send(phone, src_ref, msg_id, pending)
+            if done:
+                done_any = True
+            pending = [d for d in pending if d not in done]
+            for ref, kind in fails.items():
+                if kind == "gone":
+                    gone = True
+                elif kind == "permanent" and ref in pending:
+                    pending.remove(ref)
+            if gone:
+                break
+            if pending:
+                job_failed.add(phone)
+                phone = None
+                await _asyncio.sleep(delay)
+                delay = min(delay * 2, 1.5)
+
+        if gone:
+            self._err(f"پیام {msg_id} توی مبدأ حذف شده؛ فوروارد ممکن نیست")
+        elif pending:
+            self._err(f"پیام {msg_id}: بعد از {self.JOB_TTL}s به {len(pending)} مقصد نرسید")
+        if done_any:
+            self.stats["forwarded"] = self.stats.get("forwarded", 0) + 1
+
+    async def _send(self, phone, src_ref, msg_id, pending):
+        """یک اکانت، همه‌ی مقصدهای pending رو هم‌زمان می‌فرسته. (done, {ref: kind})"""
+        client = self._client(phone)
+        now = _time.time()
+        if client is None:
+            return set(), {}
+        targets = [d for d in pending if self.cool_dest.get((phone, d), 0) <= now]
+        if not targets:
+            return set(), {}
         try:
             src_ent = await self._ent(phone, client, src_ref)
         except _asyncio.CancelledError:
             raise
         except Exception as e:
-            return False, f"resolve مبدأ fail: {e}"
+            self.cool[phone] = now + 30            # این اکانت مبدأ رو نمی‌بینه
+            self._err(f"{phone}: resolve مبدأ fail: {e}", count=False)
+            return set(), {}
+
+        sem = _asyncio.Semaphore(self.DEST_CONC)
 
         async def one(ref):
-            dst = await self._ent(phone, client, ref)
-            await client.forward_messages(dst, msg_id, from_peer=src_ent)
+            async with sem:
+                dst = await self._ent(phone, client, ref)
+                await client.forward_messages(dst, msg_id, from_peer=src_ent)
 
-        results = await _asyncio.gather(*(one(d) for d in dests), return_exceptions=True)
-        ok_n, last_err = 0, ""
-        for ref, r in zip(dests, results):
+        results = await _asyncio.gather(*(one(d) for d in targets), return_exceptions=True)
+        done, fails = set(), {}
+        for ref, r in zip(targets, results):
             if not isinstance(r, BaseException):
-                ok_n += 1
+                done.add(ref)
                 continue
             if isinstance(r, _asyncio.CancelledError):
                 raise r
-            last_err = self._explain(phone, ref, r)
-        if ok_n:
-            return True, "ok"
-        self.fails[phone] = self.fails.get(phone, 0) + 1
-        if self.fails[phone] >= 3:
-            self.cool[phone] = _time.time() + self.FAIL_COOL_SEC
-            self.fails[phone] = 0
-        return False, last_err or "همه مقاصد fail شدن"
+            fails[ref] = self._classify(phone, ref, r)
+        return done, fails
 
-    def _explain(self, phone, ref, exc) -> str:
+    def _classify(self, phone, ref, exc) -> str:
+        """نوع خطا → 'retry' (اکانت دیگه امتحان کنه) | 'permanent' | 'gone'"""
         from telethon.errors import FloodWaitError
+        now = _time.time()
         name, txt = type(exc).__name__, str(exc)
+        up = txt.upper()
+
         if isinstance(exc, FloodWaitError):
-            self.cool[phone] = _time.time() + exc.seconds + 1
-            return f"{ref}: FloodWait {exc.seconds}s (اکانت موقتاً کنار رفت)"
-        if "ForwardsRestricted" in name or "CHAT_FORWARDS_RESTRICTED" in txt.upper():
-            return (f"{ref}: فوروارد ممنوعه — «محافظت از محتوا» توی تنظیمات گروه "
-                    f"روشنه؛ فقط ادمین گروه می‌تونه خاموشش کنه")
-        self.ents.pop((phone, ref), None)            # شاید entity کهنه باشه
-        if "ChatWriteForbidden" in name or "CHAT_WRITE_FORBIDDEN" in txt.upper() \
-                or "not an admin" in txt.lower():
-            return f"{ref}: اجازه‌ی نوشتن/فوروارد توی این گروه رو نداره"
-        return f"{ref}: {name}: {txt[:150]}"
+            self.cool[phone] = now + exc.seconds + 1
+            log.info(f"[{self.name}] {phone}: FloodWait {exc.seconds}s")
+            return "retry"
+        if name == "SlowModeWaitError":
+            self.cool_dest[(phone, ref)] = now + getattr(exc, "seconds", 30) + 0.5
+            return "retry"
+        if name == "MessageIdInvalidError" or "MESSAGE_ID_INVALID" in up:
+            return "gone"
+        if "CHAT_FORWARDS_RESTRICTED" in up or ("FORWARDS" in name.upper() and "RESTRICT" in name.upper()):
+            self._err(f"{ref}: فوروارد ممنوعه — «محافظت از محتوا» توی تنظیمات گروه "
+                      f"روشنه؛ فقط ادمین گروه می‌تونه خاموشش کنه")
+            return "permanent"
+        self.ents.pop((phone, ref), None)
+        if name in ("ChatWriteForbiddenError", "UserBannedInChannelError", "ChannelPrivateError",
+                    "ChatAdminRequiredError", "UserNotParticipantError", "ChannelInvalidError") \
+                or "CHAT_WRITE_FORBIDDEN" in up or "NOT AN ADMIN" in txt.upper():
+            self.cool_dest[(phone, ref)] = now + 600
+            log.info(f"[{self.name}] {phone}: روی {ref} اجازه نداره ({name})")
+            return "retry"
+        log.info(f"[{self.name}] {phone}→{ref}: {name}: {txt[:120]}")
+        return "retry"
 
-    # ───────────────────────── نگهبان + شبکه‌ی ایمنی ─────────────────────────
-    async def _poll(self):
-        client = self.listener_client
-        if client is None:
-            return
-        for ref in self.sources:
-            ent = self.ents.get((self.listener_phone, ref))
-            if ent is None:
-                continue
-            msgs = await client.get_messages(ent, limit=5)
-            for m in sorted(msgs, key=lambda x: x.id):
-                self._dispatch(ref, m)
-
+    # ───────────────────────── نگهبان ─────────────────────────
     async def _watchdog(self):
         tick = 0
         while True:
-            await _asyncio.sleep(self.POLL_EVERY)
+            await _asyncio.sleep(self.WATCH_EVERY)
             tick += 1
             try:
-                cur = self._client(self.listener_phone)
-                if (cur is None or cur is not self.listener_client) \
-                        and _time.time() >= self._elect_retry:
-                    if not await self._elect():
-                        self._elect_retry = _time.time() + 15
-                await self._poll()
-                if tick % 10 == 0:
+                await self._sync_listeners()
+                self._spawn_dest_warms()
+                if tick % 15 == 0:
                     await self._refresh_accounts()
                     self._spawn_warmups()
             except _asyncio.CancelledError:
@@ -5308,9 +5477,14 @@ class _FastFwd:
                 await _asyncio.sleep(5)
                 await self._refresh_accounts()
             self._spawn_warmups()
-            await self._watchdog()
+            await _asyncio.gather(self._poll_loop(), self._watchdog())
         finally:
-            self._detach()
+            for p, c in list(self.listeners.items()):
+                try:
+                    c.remove_event_handler(self._cb)
+                except Exception:
+                    pass
+            self.listeners.clear()
             for t in list(self._tasks):
                 t.cancel()
 
