@@ -4967,7 +4967,21 @@ class _FastFwd:
     JOB_TTL    = 180     # هر پیام تا چند ثانیه تلاش مجدد بشه
     WARM_RETRY = 120
     DEST_RETRY = 120
-    DEST_CONC  = 12      # حداکثر فوروارد هم‌زمان یک اکانت
+    ACC_CONC   = 10      # حداکثر درخواست فوروارد هم‌زمان روی یک اکانت
+    PACE       = 1.0     # حداقل فاصله‌ی دو پیام روی «یک اکانت» (ثانیه). با ۴ پیام در
+                         # ثانیه حداقل ۴ اکانت لازمه؛ اگه اکانت‌ها کم‌ان، پیام‌ها
+                         # صف می‌شن (به‌جای FloodWait). تنظیم از settings: fwd_pace_sec
+    SEND_TIMEOUT = 10    # اگه یه فوروارد بیشتر از این طول کشید (معمولاً FloodWait
+                         # داخلی Telethon) اکانت کنار می‌ره و اکانت بعدی می‌فرسته
+    WARM_CONC  = 15      # گرم‌کردن هم‌زمان اکانت‌ها
+    FJ_FIRST       = 1.5   # اولین چکِ پاک‌شدن، چند ثانیه بعد از فوروارد
+    FJ_EVERY       = 2.0   # بعدش هر چند ثانیه چک بشه
+    FJ_WINDOW      = 30    # تا چند ثانیه منتظر پاک‌کردنِ ربات می‌مونیم (ربات‌ها گاهی ۱۰-۲۰ث دیر پاک می‌کنن)
+    FJ_OK_TTL      = 600   # اکانتی که پیامش کل پنجره رو سالم ماند، تا این مدت دیگه چک نمی‌شه
+    JOIN_GAP       = 1.5   # فاصله‌ی بین جوین دو کانال (جلوگیری از FloodWait)
+    FJ_REFWD_DELAY = 1.0   # بعد از جوین، چند ثانیه صبر کن تا ربات عضویت رو ببینه و بعد فوروارد مجدد
+    FJ_KEYWORDS = ("عضو", "join", "عضویت", "کانال", "channel", "ابتدا", "subscribe",
+                   "برای ارسال", "برای پیام", "اجباری", "شوید", "لینک", "follow", "فالو")
 
     def __init__(self, name, sources, get_dests, stats, ensure_join=None):
         self.name        = name
@@ -4983,6 +4997,22 @@ class _FastFwd:
         self.ents       = {}          # (phone, ref) -> entity
         self.my_ids     = set()
         self.listeners  = {}          # phone -> client که handler روش نصبه
+        self._next_ok   = {}          # phone -> زمانی که اکانت دوباره آزاده (pacing)
+        self._acc_sem   = {}          # phone -> Semaphore
+        self._last_warn = 0
+        # جوین اجباری
+        self.fj_enabled  = True
+        self.fj_urls     = {}          # dest_ref -> [لینک کانال/گروه‌های اجباری]
+        self._joined     = {}          # phone -> set(url)
+        self._joined_at  = {}          # phone -> آخرین زمان جوین
+        self._join_locks = {}          # phone -> Lock (جوین‌های یک اکانت هم‌زمان نشن)
+        self._join_fail  = {}          # (phone, url) -> تعداد شکست
+        self._fj_ok      = {}          # (phone, dest) -> تا کی نیازی به چک نیست
+        self._fj_track   = {}          # (phone, dest) -> پیام‌های در حال پایش
+        self.my_names    = set()       # یوزرنیم اکانت‌های خودمون
+        self._fj_locks   = {}
+        self._prejoined  = set()
+        self._fj_pre_running = False
 
         self._rr          = 0
         self._retry_i     = 0
@@ -5049,6 +5079,18 @@ class _FastFwd:
             rot = [p for p in self.listeners if self._client(p)][:1]
         return rot
 
+    def _reserve(self, phone) -> float:
+        """یه «اسلات» روی اکانت رزرو می‌کنه؛ زمان شروع مجاز رو برمی‌گردونه."""
+        start = max(_time.time(), self._next_ok.get(phone, 0))
+        self._next_ok[phone] = start + self.PACE
+        return start
+
+    def _sem(self, phone):
+        sem = self._acc_sem.get(phone)
+        if sem is None:
+            sem = self._acc_sem[phone] = _asyncio.Semaphore(self.ACC_CONC)
+        return sem
+
     # ───────────────────────── آماده‌سازی اکانت‌ها ─────────────────────────
     async def _warm(self, phone) -> bool:
         """مبدأها resolve می‌شن (+ عضویت برای bfwd) و آیدی خود اکانت ثبت می‌شه."""
@@ -5063,6 +5105,8 @@ class _FastFwd:
                 me = await client.get_me()
                 if me:
                     self.my_ids.add(me.id)
+                    if getattr(me, "username", None):
+                        self.my_names.add(me.username.lower())
             except Exception:
                 pass
             for ref in self.sources:
@@ -5092,12 +5136,12 @@ class _FastFwd:
             return
 
         async def run():
-            sem = _asyncio.Semaphore(4)
+            sem = _asyncio.Semaphore(self.WARM_CONC)
 
             async def one(p):
                 async with sem:
                     await self._warm(p)
-                    await _asyncio.sleep(0.2)
+                    await _asyncio.sleep(0.05)
 
             await _asyncio.gather(*(one(p) for p in todo), return_exceptions=True)
 
@@ -5121,7 +5165,7 @@ class _FastFwd:
         async def run():
             self._dw_running = True
             try:
-                sem = _asyncio.Semaphore(4)
+                sem = _asyncio.Semaphore(self.WARM_CONC)
 
                 async def one(p, d):
                     async with sem:
@@ -5139,6 +5183,291 @@ class _FastFwd:
                 await _asyncio.gather(*(one(p, d) for p, d in todo), return_exceptions=True)
             finally:
                 self._dw_running = False
+
+        self._spawn(run())
+
+    # ───────────────────────── جوین اجباری ─────────────────────────
+    @staticmethod
+    def _sent_id(sent):
+        if isinstance(sent, (list, tuple)):
+            sent = sent[0] if sent else None
+        return getattr(sent, "id", None)
+
+    # ── استخراج کانال/گروه‌های اجباری از پیام ربات ──
+    #    دکمه‌ی URL، متن دکمه‌ی @name، @name توی متن، لینک t.me توی متن،
+    #    لینک دعوت خصوصی (t.me/+hash, joinchat/, tg://join)، tg://resolve
+    @staticmethod
+    def _norm_target(raw):
+        import re
+        raw = (raw or "").strip().strip(".,،؛;:!؟)]}>\"'»«")
+        if not raw:
+            return None
+        if raw.startswith("@"):
+            name = raw[1:]
+            if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", name) and not name.lower().endswith("bot"):
+                return "@" + name
+            return None
+        m = re.match(r"tg://resolve\?domain=([A-Za-z0-9_]+)", raw)
+        if m:
+            return _FastFwd._norm_target("@" + m.group(1))
+        m = re.match(r"tg://join\?invite=([A-Za-z0-9_-]+)", raw)
+        if m:
+            return "https://t.me/+" + m.group(1)
+        m = re.match(r"(?:https?://)?(?:t|telegram)\.(?:me|dog)/(.+)", raw)
+        if m:
+            if "start=" in raw:                       # لینک استارت ربات
+                return None
+            path = m.group(1).split("?")[0].split("#")[0].strip("/")
+            if path.startswith("+"):
+                return "https://t.me/" + path
+            if path.lower().startswith("joinchat/"):
+                return "https://t.me/+" + path.split("/", 1)[1]
+            first = path.split("/")[0]
+            if first.lower() in ("c", "addstickers", "share", "socks", "proxy", "login",
+                                 "addtheme", "boost", "iv", "setlanguage"):
+                return None
+            return _FastFwd._norm_target("@" + first)
+        return None
+
+    def _extract_targets(self, m):
+        import re
+        out = []
+
+        def add(x):
+            t = self._norm_target(x)
+            if t and t not in out and t[1:].lower() not in self.my_names:
+                out.append(t)
+
+        at_re  = r"@[A-Za-z][A-Za-z0-9_]{3,31}"
+        url_re = r"(?:https?://)?(?:t|telegram)\.(?:me|dog)/[^\s)\]>]+|tg://[^\s)\]>]+"
+        for row in (getattr(m, "buttons", None) or []):
+            for btn in row:
+                add(getattr(btn, "url", None))
+                for x in re.findall(at_re, getattr(btn, "text", "") or ""):
+                    add(x)
+        text = getattr(m, "raw_text", None) or getattr(m, "text", "") or ""
+        for x in re.findall(url_re, text):
+            add(x)
+        for x in re.findall(at_re, text):
+            add(x)
+        for ent in (getattr(m, "entities", None) or []):
+            add(getattr(ent, "url", None))
+        return out
+
+    async def _join_url(self, phone, client, target) -> bool:
+        """target: '@name' یا لینک دعوت https://t.me/+hash ."""
+        import re
+        if self._join_fail.get((phone, target), 0) >= 3:
+            return False
+        from telethon.tl.functions.channels import JoinChannelRequest
+        from telethon.tl.functions.messages import ImportChatInviteRequest
+        try:
+            m = re.search(r"(?:t\.me|telegram\.me)/(?:joinchat/|\+)([A-Za-z0-9_-]+)", target)
+            if m:
+                await client(ImportChatInviteRequest(m.group(1)))
+            else:
+                ent = await client.get_entity(target)
+                await client(JoinChannelRequest(ent))
+        except _asyncio.CancelledError:
+            raise
+        except Exception as e:
+            up = str(e).upper()
+            if "ALREADY" in up or "USER_ALREADY_PARTICIPANT" in up:
+                pass
+            else:
+                from telethon.errors import FloodWaitError
+                if not isinstance(e, FloodWaitError):
+                    self._join_fail[(phone, target)] = self._join_fail.get((phone, target), 0) + 1
+                log.info(f"[{self.name}] {phone}: جوین {target} fail: {type(e).__name__}: {str(e)[:80]}")
+                return False
+        self._joined.setdefault(phone, set()).add(target)
+        self._joined_at[phone] = _time.time()
+        return True
+
+    async def _join_urls(self, phone, client, urls) -> int:
+        lock = self._join_locks.setdefault(phone, _asyncio.Lock())
+        n = 0
+        async with lock:          # اگه پیش‌جوین در جریانه، صبر می‌کنیم تا تموم بشه
+            for u in list(urls):
+                if u in self._joined.get(phone, ()):
+                    continue
+                if await self._join_url(phone, client, u):
+                    n += 1
+                    await _asyncio.sleep(self.JOIN_GAP)   # آروم‌آروم تا FloodWait نخوریم
+        return n
+
+    async def _fj_find(self, client, dst):
+        """هدف‌های جوین اجباری از جدیدترین پیام ربات «برای ارسال پیام ابتدا عضو شوید»."""
+        now = _time.time()
+        async for m in client.iter_messages(dst, limit=25):
+            if m.date and now - m.date.timestamp() > 180:
+                break
+            sender = getattr(m, "sender", None)
+            if sender is not None and getattr(sender, "bot", None) is False:
+                continue                                  # پیام آدم عادیه، نه ربات
+            btn_text = " ".join(getattr(b, "text", "") or "" for row in (getattr(m, "buttons", None) or [])
+                                for b in row)
+            blob = ((getattr(m, "raw_text", None) or "") + " " + btn_text).lower()
+            if not any(k in blob for k in self.FJ_KEYWORDS):
+                continue
+            targets = self._extract_targets(m)
+            if targets:
+                return targets
+        return []
+
+    def _fj_cache(self, ref, targets):
+        cur = self.fj_urls.setdefault(ref, [])
+        for t in targets:
+            if t not in cur:
+                cur.append(t)
+
+    # ── پایش پیام‌های فوروارد‌شده (تا FJ_WINDOW ثانیه) ──
+    def _maybe_verify(self, phone, client, dst, ref, src_ent, msg_id, sent):
+        """بعد از فوروارد موفق: اگه این اکانت هنوز «تأیید» نشده، پیام رو پایش کن."""
+        if not self.fj_enabled:
+            return
+        key = (phone, ref)
+        if self._fj_ok.get(key, 0) > _time.time():
+            return
+        sent_id = self._sent_id(sent)
+        if sent_id is None:
+            return
+        tr = self._fj_track.setdefault(key, {"items": {}, "running": False, "last_gone": 0})
+        tr["client"], tr["dst"] = client, dst
+        tr["items"][sent_id] = {"msg_id": msg_id, "src_ent": src_ent,
+                                "t": _time.time(), "tries": 0}
+        if not tr["running"]:
+            tr["running"] = True
+            self._spawn(self._fj_checker(key))
+
+    async def _fj_checker(self, key):
+        phone, ref = key
+        tr = self._fj_track[key]
+        try:
+            await _asyncio.sleep(self.FJ_FIRST)
+            while tr["items"]:
+                now = _time.time()
+                client, dst = tr["client"], tr["dst"]
+                ids = list(tr["items"])[:100]
+                got = None
+                try:
+                    got = await client.get_messages(dst, ids=ids)
+                except _asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    log.info(f"[{self.name}] پایش {phone}→{ref}: {type(e).__name__}: {str(e)[:80]}")
+
+                if got is not None:
+                    # لینک‌های اجباری رو همین‌که ربات پیامش رو گذاشت ذخیره کن
+                    # (شاید خودِ پیام ربات بعداً پاک بشه)
+                    if not self.fj_urls.get(ref):
+                        try:
+                            self._fj_cache(ref, await self._fj_find(client, dst))
+                        except _asyncio.CancelledError:
+                            raise
+                        except Exception:
+                            pass
+                    gone = [i for i, m in zip(ids, got) if m is None]
+                    if gone:
+                        tr["last_gone"] = now
+                        await self._fj_handle_deleted(key, gone)
+                    else:
+                        for i in ids:
+                            it = tr["items"].get(i)
+                            if it and now - it["t"] >= self.FJ_WINDOW:
+                                # این پیام کل پنجره رو سالم گذروند
+                                if now - tr["last_gone"] >= self.FJ_WINDOW:
+                                    self._fj_ok[key] = now + self.FJ_OK_TTL
+                                    tr["items"].clear()
+                                    break
+                                tr["items"].pop(i, None)
+                await _asyncio.sleep(self.FJ_EVERY)
+        except _asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.warning(f"[{self.name}] fj_checker {phone}→{ref}: {type(e).__name__}: {e}")
+        finally:
+            tr["running"] = False
+
+    async def _fj_handle_deleted(self, key, gone_ids):
+        """پیام(ها) پاک شدن → جوین اجباری → فوروارد مجدد همون پیام‌ها."""
+        phone, ref = key
+        tr = self._fj_track[key]
+        client, dst = tr["client"], tr["dst"]
+        items = [tr["items"].pop(i) for i in gone_ids if i in tr["items"]]
+        if not items:
+            return
+        lock = self._fj_locks.setdefault(key, _asyncio.Lock())
+        async with lock:
+            try:
+                self._fj_cache(ref, await self._fj_find(client, dst))
+            except _asyncio.CancelledError:
+                raise
+            except Exception:
+                pass
+            self._prejoined.add((phone, ref))                   # پیش‌جوین تکراری نشه
+            n = await self._join_urls(phone, client, self.fj_urls.get(ref, []))
+        recently = _time.time() - self._joined_at.get(phone, 0) < 30
+        if n == 0 and not recently:
+            self._fj_ok[key] = _time.time() + 120               # علت پاک‌شدن، جوین اجباری نیست
+            tr["items"].clear()
+            why = "لینک جوین اجباری پیدا نشد" if not self.fj_urls.get(ref) else "قبلاً جوین شده بود"
+            self._err(f"{phone}→{ref}: {len(items)} پیام حذف شد ولی علتش جوین اجباری نبود ({why})",
+                      count=False)
+            return
+        log.info(f"[{self.name}] {phone}: {n} کانال اجباری جوین شد ({ref}) — فوروارد مجدد {len(items)} پیام")
+        await _asyncio.sleep(self.FJ_REFWD_DELAY)
+
+        async def refwd(it):
+            async with self._sem(phone):
+                sent = await _asyncio.wait_for(
+                    client.forward_messages(dst, it["msg_id"], from_peer=it["src_ent"]),
+                    timeout=self.SEND_TIMEOUT)
+            self.stats["retried"] = self.stats.get("retried", 0) + 1
+            new_id = self._sent_id(sent)
+            if new_id is not None and it["tries"] < 1:          # یک‌بار دیگه هم پایش بشه
+                tr["items"][new_id] = {"msg_id": it["msg_id"], "src_ent": it["src_ent"],
+                                       "t": _time.time(), "tries": it["tries"] + 1}
+
+        res = await _asyncio.gather(*(refwd(it) for it in items), return_exceptions=True)
+        for r in res:
+            if isinstance(r, BaseException):
+                if isinstance(r, _asyncio.CancelledError):
+                    raise r
+                log.info(f"[{self.name}] فوروارد مجدد {phone}→{ref}: {type(r).__name__}: {str(r)[:80]}")
+
+    def _spawn_fj_prejoin(self):
+        """وقتی لینک‌های اجباریِ یه مقصد شناخته شد، بقیه‌ی اکانت‌ها قبل از اینکه
+        پیامشون پاک بشه، توی پس‌زمینه همون کانال‌ها رو جوین می‌شن."""
+        if not self.fj_enabled or self._fj_pre_running:
+            return
+        todo = [(p, d) for d, urls in self.fj_urls.items() if urls
+                for p in list(self.warm)
+                if (p, d) not in self._prejoined and self._client(p)]
+        if not todo:
+            return
+
+        async def run():
+            self._fj_pre_running = True
+            try:
+                sem = _asyncio.Semaphore(3)
+
+                async def one(p, d):
+                    async with sem:
+                        c = self._client(p)
+                        if c is None:
+                            return
+                        self._prejoined.add((p, d))
+                        try:
+                            await self._join_urls(p, c, list(self.fj_urls.get(d, [])))
+                        except _asyncio.CancelledError:
+                            raise
+                        except Exception:
+                            pass
+
+                await _asyncio.gather(*(one(p, d) for p, d in todo), return_exceptions=True)
+            finally:
+                self._fj_pre_running = False
 
         self._spawn(run())
 
@@ -5275,10 +5604,30 @@ class _FastFwd:
             self._seen.discard(self._seen_q.popleft())
 
         rot = self._rotation()
-        first = rot[self._rr % len(rot)] if rot else None
-        self._rr += 1
+        now = _time.time()
+        first, start_at = None, now
+        if rot:
+            n, pick = len(rot), None
+            for k in range(n):                       # نوبتی: اولین اکانتِ آزاد از جای rr
+                cand = rot[(self._rr + k) % n]
+                if self._next_ok.get(cand, 0) <= now:
+                    pick = cand
+                    self._rr += k + 1
+                    break
+            if pick is None:                         # همه مشغول‌ان → زودتر آزادشونده
+                pick = min(rot, key=lambda x: self._next_ok.get(x, 0))
+                self._rr += 1
+            first = pick
+            start_at = self._reserve(pick)
+            if start_at - now > 5 and now - self._last_warn > 10:
+                self._last_warn = now
+                self._err(f"فشار پیام‌ها از ظرفیت اکانت‌ها بیشتره: پیام‌ها ~{start_at - now:.0f}s "
+                          f"توی صف‌ان. اکانت بیشتر اضافه کن یا fwd_pace_sec رو کمتر کن",
+                          count=False)
+        else:
+            self._rr += 1
         self.stats["round"] = self.stats.get("round", 0) + 1
-        self._spawn(self._job(src_ref, m.id, first))
+        self._spawn(self._job(src_ref, m.id, first, start_at))
 
     async def _poll_once(self):
         if _time.time() < self._poll_pause:
@@ -5338,11 +5687,16 @@ class _FastFwd:
             return None
         full = [p for p in cands if all((p, d) in self.ents for d in pending)]
         pool = full or cands
+        now = _time.time()
+        pool = [p for p in pool if self._next_ok.get(p, 0) <= now] or pool
         p = pool[self._retry_i % len(pool)]
         self._retry_i += 1
         return p
 
-    async def _job(self, src_ref, msg_id, first_phone):
+    async def _job(self, src_ref, msg_id, first_phone, start_at=0.0):
+        wait = start_at - _time.time()
+        if wait > 0:
+            await _asyncio.sleep(wait)               # نوبت اسلات اکانت
         pending = list(dict.fromkeys(self.get_dests() or []))
         if not pending:
             self._err("مقصدی تنظیم نشده")
@@ -5362,6 +5716,9 @@ class _FastFwd:
                     await _asyncio.sleep(delay)
                     delay = min(delay * 2, 1.5)
                     continue
+                w = self._reserve(phone) - _time.time()
+                if w > 0:
+                    await _asyncio.sleep(w)
 
             done, fails = await self._send(phone, src_ref, msg_id, pending)
             if done:
@@ -5391,7 +5748,7 @@ class _FastFwd:
         """یک اکانت، همه‌ی مقصدهای pending رو هم‌زمان می‌فرسته. (done, {ref: kind})"""
         client = self._client(phone)
         now = _time.time()
-        if client is None:
+        if client is None or self.cool.get(phone, 0) > now:
             return set(), {}
         targets = [d for d in pending if self.cool_dest.get((phone, d), 0) <= now]
         if not targets:
@@ -5405,12 +5762,15 @@ class _FastFwd:
             self._err(f"{phone}: resolve مبدأ fail: {e}", count=False)
             return set(), {}
 
-        sem = _asyncio.Semaphore(self.DEST_CONC)
+        sem = self._sem(phone)
 
         async def one(ref):
             async with sem:
                 dst = await self._ent(phone, client, ref)
-                await client.forward_messages(dst, msg_id, from_peer=src_ent)
+                sent = await _asyncio.wait_for(
+                    client.forward_messages(dst, msg_id, from_peer=src_ent),
+                    timeout=self.SEND_TIMEOUT)
+                self._maybe_verify(phone, client, dst, ref, src_ent, msg_id, sent)
 
         results = await _asyncio.gather(*(one(d) for d in targets), return_exceptions=True)
         done, fails = set(), {}
@@ -5430,6 +5790,11 @@ class _FastFwd:
         name, txt = type(exc).__name__, str(exc)
         up = txt.upper()
 
+        if isinstance(exc, (_asyncio.TimeoutError, TimeoutError)):
+            # معمولاً یعنی Telethon داخلی روی FloodWait خوابیده یا اتصال کنده
+            self.cool[phone] = now + 30
+            log.info(f"[{self.name}] {phone}→{ref}: timeout {self.SEND_TIMEOUT}s — اکانت ۳۰ثانیه کنار رفت")
+            return "retry"
         if isinstance(exc, FloodWaitError):
             self.cool[phone] = now + exc.seconds + 1
             log.info(f"[{self.name}] {phone}: FloodWait {exc.seconds}s")
@@ -5462,6 +5827,7 @@ class _FastFwd:
             try:
                 await self._sync_listeners()
                 self._spawn_dest_warms()
+                self._spawn_fj_prejoin()
                 if tick % 15 == 0:
                     await self._refresh_accounts()
                     self._spawn_warmups()
@@ -5472,6 +5838,14 @@ class _FastFwd:
 
     async def run(self):
         try:
+            try:
+                v = await _asyncio.to_thread(db.get_setting, "fwd_pace_sec", None)
+                if v not in (None, ""):
+                    self.PACE = max(0.0, float(v))
+                v = await _asyncio.to_thread(db.get_setting, "fwd_fj_join", "1")
+                self.fj_enabled = str(v) not in ("0", "false", "False", "off")
+            except Exception:
+                pass
             await self._refresh_accounts()
             while not await self._elect():
                 await _asyncio.sleep(5)
